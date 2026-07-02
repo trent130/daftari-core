@@ -17,6 +17,7 @@
 
 mod currency;
 mod error;
+mod fx;
 mod money;
 mod rate;
 mod registry;
@@ -24,6 +25,7 @@ mod rounding;
 
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use error::MoneyError;
+pub use fx::convert;
 pub use money::Money;
 pub use rate::{Rate, RateError};
 pub use registry::{CurrencyRegistry, RegistryError};
