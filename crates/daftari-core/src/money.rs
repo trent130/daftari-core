@@ -43,24 +43,28 @@ impl Money {
     }
 
     /// Returns the sum of `self` and `other`. Errors with
-    /// [`MoneyError::CurrencyMismatch`] when the currencies differ; amounts are never
-    /// silently converted or coerced.
+    /// [`MoneyError::CurrencyMismatch`] when the currencies differ (amounts are never
+    /// silently converted) and with [`MoneyError::Overflow`] when the sum does not
+    /// fit in `i128` minor units.
     pub fn add(&self, other: &Money) -> Result<Money, MoneyError> {
         self.require_same_currency(other)?;
-        Ok(Money::new(
-            self.minor_units + other.minor_units,
-            self.currency,
-        ))
+        let sum = self
+            .minor_units
+            .checked_add(other.minor_units)
+            .ok_or(MoneyError::Overflow)?;
+        Ok(Money::new(sum, self.currency))
     }
 
     /// Returns `self` minus `other`. Errors with [`MoneyError::CurrencyMismatch`]
-    /// when the currencies differ.
+    /// when the currencies differ and with [`MoneyError::Overflow`] when the
+    /// difference does not fit in `i128` minor units.
     pub fn sub(&self, other: &Money) -> Result<Money, MoneyError> {
         self.require_same_currency(other)?;
-        Ok(Money::new(
-            self.minor_units - other.minor_units,
-            self.currency,
-        ))
+        let diff = self
+            .minor_units
+            .checked_sub(other.minor_units)
+            .ok_or(MoneyError::Overflow)?;
+        Ok(Money::new(diff, self.currency))
     }
 
     fn require_same_currency(&self, other: &Money) -> Result<(), MoneyError> {
@@ -128,6 +132,24 @@ mod tests {
     fn zero_is_the_additive_identity() {
         let a = Money::new(1500, kes());
         assert_eq!(a.add(&Money::zero(kes())).unwrap(), a);
+        assert_eq!(a.sub(&Money::zero(kes())).unwrap(), a);
+    }
+
+    #[test]
+    fn add_overflow_near_i128_max_errors() {
+        let a = Money::new(i128::MAX, kes());
+        let one = Money::new(1, kes());
+        assert_eq!(a.add(&one), Err(MoneyError::Overflow));
+        // One below the ceiling still succeeds.
+        let b = Money::new(i128::MAX - 1, kes());
+        assert_eq!(b.add(&one).unwrap().minor_units(), i128::MAX);
+    }
+
+    #[test]
+    fn sub_underflow_near_i128_min_errors() {
+        let a = Money::new(i128::MIN, kes());
+        let one = Money::new(1, kes());
+        assert_eq!(a.sub(&one), Err(MoneyError::Overflow));
         assert_eq!(a.sub(&Money::zero(kes())).unwrap(), a);
     }
 

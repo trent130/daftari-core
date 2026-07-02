@@ -14,4 +14,7 @@ pub enum MoneyError {
         /// Currency of the right-hand operand.
         right: Currency,
     },
+    /// An arithmetic result did not fit in `i128` minor units.
+    #[error("money arithmetic overflowed i128 minor units")]
+    Overflow,
 }
