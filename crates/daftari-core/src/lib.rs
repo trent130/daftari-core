@@ -5,5 +5,7 @@
 //! on `HashMap` iteration order for observable output.
 
 mod currency;
+mod money;
 
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
+pub use money::Money;
