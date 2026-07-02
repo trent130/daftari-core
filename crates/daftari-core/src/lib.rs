@@ -18,6 +18,7 @@
 mod account;
 mod chart;
 mod currency;
+mod date;
 mod error;
 mod fx;
 mod money;
@@ -28,6 +29,7 @@ mod rounding;
 pub use account::{Account, AccountId, AccountType, Direction};
 pub use chart::{ChartError, ChartOfAccounts};
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
+pub use date::{Date, DateError};
 pub use error::MoneyError;
 pub use fx::{convert, FxError, RateTable};
 pub use money::Money;
