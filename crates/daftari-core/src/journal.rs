@@ -149,17 +149,38 @@ pub struct EntryBuilder {
 impl EntryBuilder {
     /// Adds a debit leg dated with the entry's value date.
     pub fn debit(self, account: AccountId, amount: Money) -> Self {
-        self.leg(account, Direction::Debit, amount)
+        self.leg(account, Direction::Debit, amount, None)
     }
 
     /// Adds a credit leg dated with the entry's value date.
     pub fn credit(self, account: AccountId, amount: Money) -> Self {
-        self.leg(account, Direction::Credit, amount)
+        self.leg(account, Direction::Credit, amount, None)
     }
 
-    fn leg(mut self, account: AccountId, direction: Direction, amount: Money) -> Self {
+    /// Adds a debit leg effective on `value_date` instead of the entry's date.
+    /// Useful when one leg of an entry settles on a different business day.
+    pub fn debit_on(self, account: AccountId, amount: Money, value_date: Date) -> Self {
+        self.leg(account, Direction::Debit, amount, Some(value_date))
+    }
+
+    /// Adds a credit leg effective on `value_date` instead of the entry's date.
+    pub fn credit_on(self, account: AccountId, amount: Money, value_date: Date) -> Self {
+        self.leg(account, Direction::Credit, amount, Some(value_date))
+    }
+
+    fn leg(
+        mut self,
+        account: AccountId,
+        direction: Direction,
+        amount: Money,
+        value_date: Option<Date>,
+    ) -> Self {
+        // A leg without its own date inherits the entry's value date at the moment
+        // it is added; the entry date is fixed at builder construction, so this is
+        // equivalent to resolving defaults at build time.
+        let date = value_date.unwrap_or(self.value_date);
         self.postings
-            .push(Posting::new(account, direction, amount, self.value_date));
+            .push(Posting::new(account, direction, amount, date));
         self
     }
 
@@ -453,6 +474,33 @@ mod tests {
             .build_against(&chart)
             .unwrap_err();
         assert!(matches!(err, EntryError::Unbalanced { .. }));
+    }
+
+    #[test]
+    fn legs_default_to_the_entry_value_date() {
+        let entry = JournalEntry::builder(EntryId(6), june15(), "same-day")
+            .debit(AccountId(1), Money::new(100, kes()))
+            .credit(AccountId(8), Money::new(100, kes()))
+            .build()
+            .unwrap();
+        for posting in entry.postings() {
+            assert_eq!(posting.value_date(), june15());
+        }
+    }
+
+    #[test]
+    fn a_leg_can_override_its_value_date() {
+        // A cheque received on the 15th but clearing on the 17th.
+        let cleared = Date::new(2024, 6, 17).unwrap();
+        let entry = JournalEntry::builder(EntryId(6), june15(), "cheque")
+            .debit_on(AccountId(1), Money::new(100, kes()), cleared)
+            .credit(AccountId(8), Money::new(100, kes()))
+            .build()
+            .unwrap();
+        assert_eq!(entry.postings()[0].value_date(), cleared);
+        assert_eq!(entry.postings()[1].value_date(), june15());
+        // The entry-level date is unchanged by per-leg overrides.
+        assert_eq!(entry.value_date(), june15());
     }
 
     #[test]
