@@ -59,3 +59,34 @@ Two properties worth stating explicitly because they are easy to assume wrongly:
   the exact product of the leg rates, which is a genuinely different rate from an
   independently quoted direct pair. Pivoted and direct results agree only when the
   quotes themselves are consistent. Where both exist, the direct pair always wins.
+
+## Accounts and sign conventions
+
+Accounts belong to one of the five fundamental categories (asset, liability,
+equity, revenue, expense). Each category has a *normal side*: assets and expenses
+normally carry debit balances; liabilities, equity, and revenue normally carry
+credit balances. A contra account (`is_contra`) offsets its own category —
+accumulated depreciation against assets, sales returns against revenue — and
+therefore reports the opposite normal side. All sign interpretation downstream
+(balance presentation, report signs) derives from `Account::normal_side`, so the
+convention is defined in exactly one place.
+
+`ChartOfAccounts` enforces the structural invariants at mutation time:
+
+- account codes are unique; ids are unique;
+- a parent must already exist and must share the child's type, because rollups sum
+  a subtree into its parent and that is only meaningful within one category;
+- the hierarchy is acyclic — insertion cannot create a cycle (a new account is
+  nobody's ancestor), so the check lives solely in `set_parent`, which walks from
+  the proposed parent to the root;
+- traversals (`children_of`, `descendants_of`) sort siblings by code, so every
+  walk of the chart is deterministic regardless of insertion order.
+
+Currency policy is per account: `currency: Some(c)` restricts the account to
+postings in `c`; `currency: None` declares a multi-currency account that accepts
+any denomination. Posting-time validation (Phase 4) consults
+`Account::accepts_currency`.
+
+Charts load from JSON fixtures (`fixtures/chart.json`) in array order, so a
+fixture lists parents before children; loading re-runs the full invariant set
+rather than trusting the file.
