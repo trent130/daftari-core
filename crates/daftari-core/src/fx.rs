@@ -115,6 +115,36 @@ impl RateTable {
         let rate = self.lookup(amount.currency(), to)?;
         Ok(convert(amount, &rate, to, mode)?)
     }
+
+    /// Converts `amount` into `to`, routing through `pivot` when no rate exists for
+    /// the pair itself.
+    ///
+    /// A direct (or inverse-derived) pair rate is always preferred; the pivot path is
+    /// a fallback only. The pivot path composes the two leg rates exactly and rounds
+    /// once at the end, so it does not accumulate per-leg rounding error — but the
+    /// composed rate is still a different rate than a direct quote would be, so
+    /// pivoted results are not guaranteed to match direct ones. Errors with
+    /// [`FxError::MissingRate`] naming the missing leg when the pivot route is
+    /// incomplete.
+    pub fn convert_via(
+        &self,
+        amount: &Money,
+        to: Currency,
+        pivot: Currency,
+        mode: Rounding,
+    ) -> Result<Money, FxError> {
+        let from = amount.currency();
+        let rate = match self.lookup(from, to) {
+            Ok(direct) => direct,
+            Err(FxError::MissingRate { .. }) => {
+                let first_leg = self.lookup(from, pivot)?;
+                let second_leg = self.lookup(pivot, to)?;
+                first_leg.compose(&second_leg)?
+            }
+            Err(other) => return Err(other),
+        };
+        Ok(convert(amount, &rate, to, mode)?)
+    }
 }
 
 #[cfg(test)]
@@ -262,6 +292,52 @@ mod tests {
         assert_eq!(
             table.convert(&amount, usd(), Rounding::HalfEven).unwrap(),
             Money::new(1000, usd())
+        );
+    }
+
+    fn eur() -> Currency {
+        Currency::new("EUR", 2).unwrap()
+    }
+
+    #[test]
+    fn convert_via_routes_through_the_pivot_when_no_pair_rate_exists() {
+        let mut table = RateTable::new();
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        table.insert(usd(), eur(), Rate::new(92, 100).unwrap());
+        // 13000.00 KES -> 100 USD -> 92.00 EUR, composed exactly.
+        let amount = Money::new(1_300_000, kes());
+        let converted = table
+            .convert_via(&amount, eur(), usd(), Rounding::HalfEven)
+            .unwrap();
+        assert_eq!(converted, Money::new(9_200, eur()));
+    }
+
+    #[test]
+    fn convert_via_prefers_a_single_hop_over_the_pivot() {
+        let mut table = RateTable::new();
+        // The direct KES->EUR quote deliberately disagrees with the pivot path so
+        // the test can observe which one was used.
+        table.insert(kes(), eur(), Rate::new(1, 100).unwrap());
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        table.insert(usd(), eur(), Rate::new(92, 100).unwrap());
+        let amount = Money::new(1_300_000, kes());
+        let converted = table
+            .convert_via(&amount, eur(), usd(), Rounding::HalfEven)
+            .unwrap();
+        assert_eq!(converted, Money::new(13_000, eur()));
+    }
+
+    #[test]
+    fn convert_via_missing_leg_names_the_leg() {
+        let mut table = RateTable::new();
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        let amount = Money::new(100, kes());
+        assert_eq!(
+            table.convert_via(&amount, eur(), usd(), Rounding::HalfEven),
+            Err(FxError::MissingRate {
+                from: usd(),
+                to: eur()
+            })
         );
     }
 

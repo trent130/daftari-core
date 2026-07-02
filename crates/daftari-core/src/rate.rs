@@ -63,6 +63,24 @@ impl Rate {
         Rate::new(self.den, self.num)
     }
 
+    /// Returns the exact product of two rates, reduced to lowest terms. Composing
+    /// a from->pivot rate with a pivot->to rate yields the from->to rate without any
+    /// intermediate rounding. Errors with [`RateError::Overflow`] when the cross
+    /// products do not fit in `i128` even after pre-reduction.
+    pub fn compose(&self, other: &Rate) -> Result<Self, RateError> {
+        // Reduce across the diagonal first so the multiplications stay as small as
+        // the final reduced form allows.
+        let g1 = gcd(self.num.unsigned_abs(), other.den.unsigned_abs()).max(1);
+        let g2 = gcd(other.num.unsigned_abs(), self.den.unsigned_abs()).max(1);
+        let num = (self.num / to_signed(g1, false)?)
+            .checked_mul(other.num / to_signed(g2, false)?)
+            .ok_or(RateError::Overflow)?;
+        let den = (self.den / to_signed(g2, false)?)
+            .checked_mul(other.den / to_signed(g1, false)?)
+            .ok_or(RateError::Overflow)?;
+        Rate::new(num, den)
+    }
+
     /// Returns the reduced numerator, carrying the sign of the rate.
     pub fn num(&self) -> i128 {
         self.num
@@ -162,6 +180,27 @@ mod tests {
         assert_eq!(Rate::new(50, 100).unwrap(), Rate::new(1, 2).unwrap());
         assert_eq!(Rate::new(-50, 100).unwrap(), Rate::new(1, -2).unwrap());
         assert_ne!(Rate::new(1, 2).unwrap(), Rate::new(2, 1).unwrap());
+    }
+
+    #[test]
+    fn compose_multiplies_rates_exactly() {
+        // KES->USD at 1/130 composed with USD->EUR at 92/100.
+        let a = Rate::new(1, 130).unwrap();
+        let b = Rate::new(92, 100).unwrap();
+        assert_eq!(a.compose(&b).unwrap(), Rate::new(92, 13_000).unwrap());
+    }
+
+    #[test]
+    fn compose_with_the_inverse_is_the_identity() {
+        let r = Rate::new(92, 100).unwrap();
+        assert_eq!(r.compose(&r.invert().unwrap()).unwrap(), Rate::one());
+    }
+
+    #[test]
+    fn compose_reduces_before_multiplying_to_avoid_needless_overflow() {
+        let big = Rate::new(i128::MAX, 3).unwrap();
+        let shrink = Rate::new(3, i128::MAX).unwrap();
+        assert_eq!(big.compose(&shrink).unwrap(), Rate::one());
     }
 
     #[test]
