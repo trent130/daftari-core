@@ -1,3 +1,12 @@
+use crate::currency::Currency;
+
+/// Opaque identifier for an account within one chart of accounts.
+///
+/// Identifiers are assigned by the caller (typically a deterministic sequence);
+/// this type never generates values itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountId(pub u64);
+
 /// The side of the ledger a balance naturally sits on.
 ///
 /// This is both the "normal balance" side of an account type and, from Phase 4
@@ -48,6 +57,75 @@ impl AccountType {
     }
 }
 
+/// A single account in the chart.
+///
+/// `code` is the human-facing identifier ("1000", "1000.01") and is unique within a
+/// chart; `parent` links the account into the hierarchy; `currency` of `None` means
+/// the account accepts postings in any currency, while `Some` restricts it to one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    id: AccountId,
+    code: String,
+    name: String,
+    account_type: AccountType,
+    parent: Option<AccountId>,
+    currency: Option<Currency>,
+}
+
+impl Account {
+    /// Builds an account. No validation happens here beyond carrying the fields;
+    /// hierarchy and uniqueness rules are enforced when the account is inserted into
+    /// a chart.
+    pub fn new(
+        id: AccountId,
+        code: impl Into<String>,
+        name: impl Into<String>,
+        account_type: AccountType,
+        parent: Option<AccountId>,
+        currency: Option<Currency>,
+    ) -> Self {
+        Self {
+            id,
+            code: code.into(),
+            name: name.into(),
+            account_type,
+            parent,
+            currency,
+        }
+    }
+
+    /// Returns the account's identifier.
+    pub fn id(&self) -> AccountId {
+        self.id
+    }
+
+    /// Returns the human-facing account code.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    /// Returns the display name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the fundamental category of the account.
+    pub fn account_type(&self) -> AccountType {
+        self.account_type
+    }
+
+    /// Returns the parent account, if this account is not a root.
+    pub fn parent(&self) -> Option<AccountId> {
+        self.parent
+    }
+
+    /// Returns the fixed currency of the account, or `None` for a multi-currency
+    /// account.
+    pub fn currency(&self) -> Option<Currency> {
+        self.currency
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,6 +141,39 @@ mod tests {
         assert_eq!(AccountType::Liability.normal_side(), Direction::Credit);
         assert_eq!(AccountType::Equity.normal_side(), Direction::Credit);
         assert_eq!(AccountType::Revenue.normal_side(), Direction::Credit);
+    }
+
+    #[test]
+    fn account_carries_its_fields() {
+        let kes = Currency::new("KES", 2).unwrap();
+        let a = Account::new(
+            AccountId(1),
+            "1000",
+            "Cash",
+            AccountType::Asset,
+            None,
+            Some(kes),
+        );
+        assert_eq!(a.id(), AccountId(1));
+        assert_eq!(a.code(), "1000");
+        assert_eq!(a.name(), "Cash");
+        assert_eq!(a.account_type(), AccountType::Asset);
+        assert_eq!(a.parent(), None);
+        assert_eq!(a.currency(), Some(kes));
+    }
+
+    #[test]
+    fn parent_and_currency_are_optional() {
+        let child = Account::new(
+            AccountId(2),
+            "1000.01",
+            "Petty cash",
+            AccountType::Asset,
+            Some(AccountId(1)),
+            None,
+        );
+        assert_eq!(child.parent(), Some(AccountId(1)));
+        assert_eq!(child.currency(), None);
     }
 
     #[test]
