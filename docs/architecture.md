@@ -90,3 +90,34 @@ any denomination. Posting-time validation (Phase 4) consults
 Charts load from JSON fixtures (`fixtures/chart.json`) in array order, so a
 fixture lists parents before children; loading re-runs the full invariant set
 rather than trusting the file.
+
+## Journal entries
+
+A `JournalEntry` is the unit of recording: an identifier, an entry-level value
+date, a narration, and two or more postings. Each `Posting` names an account, a
+direction (debit or credit), a non-negative `Money` amount, and its own value
+date. Sign lives in the direction, never in the amount — "reduce cash" is a
+credit leg, not a negative debit — which keeps every downstream sum a plain
+addition.
+
+The double-entry invariant is enforced at construction, in one place
+(`EntryBuilder::build`): within each currency, total debit minor units must
+equal total credit minor units. Multi-currency entries balance each currency
+independently; equal minor-unit counts in different currencies never offset one
+another. Entries with fewer than two legs are rejected outright, including a
+single zero leg that would balance vacuously.
+
+`build_against` layers chart validation on top: every leg's account must exist
+and must accept the leg's currency per the account's currency policy. Structural
+errors (balance, arity, sign) are reported before chart errors, so a caller
+fixing an entry sees the most fundamental problem first.
+
+Value dates default from the entry to its legs, and any leg may override its own
+date (`debit_on`, `credit_on`) for settlements that straddle business days. The
+entry-level date is untouched by per-leg overrides.
+
+Serialization is asymmetric by design: entries serialize plainly, but
+deserialization routes through a shadow struct that re-runs the full builder
+validation. A hand-edited or corrupted fixture cannot introduce an unbalanced
+entry; `fixtures/journal.json` demonstrates the wire shape, including a
+cheque whose debit leg clears after the entry date.
