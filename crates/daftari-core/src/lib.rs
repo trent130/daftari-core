@@ -7,7 +7,9 @@
 mod currency;
 mod error;
 mod money;
+mod rounding;
 
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use error::MoneyError;
 pub use money::Money;
+pub use rounding::{round_div, Rounding};

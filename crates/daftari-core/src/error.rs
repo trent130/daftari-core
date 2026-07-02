@@ -17,4 +17,7 @@ pub enum MoneyError {
     /// An arithmetic result did not fit in `i128` minor units.
     #[error("money arithmetic overflowed i128 minor units")]
     Overflow,
+    /// A division was attempted with a zero denominator.
+    #[error("division by zero")]
+    DivisionByZero,
 }
