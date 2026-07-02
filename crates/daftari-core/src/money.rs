@@ -10,7 +10,10 @@ use crate::rounding::{round_div, Rounding};
 /// (exponent 0) is 1500 JPY. There is no floating-point representation anywhere in
 /// this type. Two amounts are equal only when both the minor units and the currency
 /// match; amounts in different currencies are never equal, including two zeros.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The serde form carries `minor_units` as an integer, never a decimal string or a
+/// float: `{"minor_units": 1500, "currency": {"code": "KES", "exponent": 2}}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Money {
     minor_units: i128,
     currency: Currency,
@@ -361,6 +364,32 @@ mod tests {
                 "{input:?} should be rejected"
             );
         }
+    }
+
+    #[test]
+    fn serde_round_trips_money_as_integer_minor_units() {
+        let m = Money::new(-1500, kes());
+        let json = serde_json::to_string(&m).unwrap();
+        assert_eq!(
+            json,
+            r#"{"minor_units":-1500,"currency":{"code":"KES","exponent":2}}"#
+        );
+        let back: Money = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, m);
+    }
+
+    #[test]
+    fn serde_rejects_float_minor_units() {
+        let json = r#"{"minor_units":15.5,"currency":{"code":"KES","exponent":2}}"#;
+        assert!(serde_json::from_str::<Money>(json).is_err());
+    }
+
+    #[test]
+    fn serde_rejects_invalid_currency_in_payload() {
+        let json = r#"{"minor_units":100,"currency":{"code":"kes","exponent":2}}"#;
+        assert!(serde_json::from_str::<Money>(json).is_err());
+        let json = r#"{"minor_units":100,"currency":{"code":"KES","exponent":9}}"#;
+        assert!(serde_json::from_str::<Money>(json).is_err());
     }
 
     #[test]

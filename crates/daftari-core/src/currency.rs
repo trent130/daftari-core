@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde::de;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
 /// Largest supported currency exponent. ISO 4217 defines exponents up to 4; the extra
@@ -55,6 +57,32 @@ impl Currency {
     /// Returns the number of decimal places in this currency's minor unit.
     pub fn exponent(&self) -> u8 {
         self.exponent
+    }
+}
+
+/// Wire form of [`Currency`]: the code as a string plus the exponent. Serialising
+/// through this shape keeps fixtures human-readable while re-running full validation
+/// on the way back in.
+#[derive(Serialize, Deserialize)]
+struct CurrencyRepr {
+    code: String,
+    exponent: u8,
+}
+
+impl Serialize for Currency {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        CurrencyRepr {
+            code: self.code().to_owned(),
+            exponent: self.exponent,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Currency {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let repr = CurrencyRepr::deserialize(deserializer)?;
+        Currency::new(&repr.code, repr.exponent).map_err(de::Error::custom)
     }
 }
 
