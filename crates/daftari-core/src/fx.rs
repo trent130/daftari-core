@@ -1,8 +1,31 @@
+use std::collections::BTreeMap;
+
+use thiserror::Error;
+
 use crate::currency::Currency;
 use crate::error::MoneyError;
 use crate::money::Money;
-use crate::rate::Rate;
+use crate::rate::{Rate, RateError};
 use crate::rounding::{round_div, Rounding};
+
+/// Errors produced by FX lookups and conversions through a [`RateTable`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum FxError {
+    /// No rate is available for the requested pair, in either direction.
+    #[error("no rate available from {from} to {to}")]
+    MissingRate {
+        /// Currency being converted from.
+        from: Currency,
+        /// Currency being converted to.
+        to: Currency,
+    },
+    /// A rate transformation failed (for example inverting a zero rate).
+    #[error(transparent)]
+    Rate(#[from] RateError),
+    /// The underlying money arithmetic failed.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
+}
 
 /// Converts `amount` into `target` currency by applying `rate` (units of `target`
 /// per unit of `amount`'s currency) and rounding the result to whole minor units of
@@ -42,6 +65,56 @@ pub fn convert(
     }
     let minor = round_div(numer, denom, mode)?;
     Ok(Money::new(minor, target))
+}
+
+/// A table of exchange rates keyed by ordered currency pair.
+///
+/// Lookups try the exact pair first, then fall back to inverting the reverse pair.
+/// The identity pair always resolves to `1/1` without an entry. Storage is a
+/// `BTreeMap`, so iteration and any derived output are deterministically ordered.
+#[derive(Debug, Clone, Default)]
+pub struct RateTable {
+    rates: BTreeMap<(Currency, Currency), Rate>,
+}
+
+impl RateTable {
+    /// Returns an empty table.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records `rate` for converting `from` into `to`, replacing any previous entry
+    /// for that ordered pair. The reverse pair is not written; reverse lookups derive
+    /// it by inversion.
+    pub fn insert(&mut self, from: Currency, to: Currency, rate: Rate) {
+        self.rates.insert((from, to), rate);
+    }
+
+    /// Resolves the rate for converting `from` into `to`.
+    ///
+    /// Resolution order: identity (`from == to` is always `1/1`), then the direct
+    /// entry, then the inverse of the reverse entry. Errors with
+    /// [`FxError::MissingRate`] when neither direction is present, and propagates
+    /// [`RateError::ZeroNumerator`] when only a zero reverse rate exists.
+    pub fn lookup(&self, from: Currency, to: Currency) -> Result<Rate, FxError> {
+        if from == to {
+            return Ok(Rate::one());
+        }
+        if let Some(rate) = self.rates.get(&(from, to)) {
+            return Ok(*rate);
+        }
+        if let Some(reverse) = self.rates.get(&(to, from)) {
+            return Ok(reverse.invert()?);
+        }
+        Err(FxError::MissingRate { from, to })
+    }
+
+    /// Converts `amount` into `to` using the resolved rate for the pair, rounding
+    /// with `mode`. Errors as [`RateTable::lookup`] and [`convert`] do.
+    pub fn convert(&self, amount: &Money, to: Currency, mode: Rounding) -> Result<Money, FxError> {
+        let rate = self.lookup(amount.currency(), to)?;
+        Ok(convert(amount, &rate, to, mode)?)
+    }
 }
 
 #[cfg(test)]
@@ -129,6 +202,67 @@ mod tests {
         let amount = Money::new(230, jpy);
         let converted = convert(&amount, &rate, kes(), Rounding::HalfEven).unwrap();
         assert_eq!(converted, Money::new(23_000, kes()));
+    }
+
+    #[test]
+    fn table_lookup_finds_the_direct_rate() {
+        let mut table = RateTable::new();
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        assert_eq!(
+            table.lookup(kes(), usd()).unwrap(),
+            Rate::new(1, 130).unwrap()
+        );
+    }
+
+    #[test]
+    fn table_lookup_falls_back_to_the_inverted_reverse_rate() {
+        let mut table = RateTable::new();
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        assert_eq!(
+            table.lookup(usd(), kes()).unwrap(),
+            Rate::new(130, 1).unwrap()
+        );
+    }
+
+    #[test]
+    fn table_lookup_prefers_the_direct_entry_over_inversion() {
+        let mut table = RateTable::new();
+        // Asymmetric quotes: the direct entry must win over inverting the reverse.
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        table.insert(usd(), kes(), Rate::new(128, 1).unwrap());
+        assert_eq!(
+            table.lookup(usd(), kes()).unwrap(),
+            Rate::new(128, 1).unwrap()
+        );
+    }
+
+    #[test]
+    fn table_lookup_identity_needs_no_entry() {
+        let table = RateTable::new();
+        assert_eq!(table.lookup(kes(), kes()).unwrap(), Rate::one());
+    }
+
+    #[test]
+    fn table_lookup_missing_pair_errors() {
+        let table = RateTable::new();
+        assert_eq!(
+            table.lookup(kes(), usd()),
+            Err(FxError::MissingRate {
+                from: kes(),
+                to: usd()
+            })
+        );
+    }
+
+    #[test]
+    fn table_convert_uses_the_resolved_rate() {
+        let mut table = RateTable::new();
+        table.insert(kes(), usd(), Rate::new(1, 130).unwrap());
+        let amount = Money::new(130_000, kes());
+        assert_eq!(
+            table.convert(&amount, usd(), Rounding::HalfEven).unwrap(),
+            Money::new(1000, usd())
+        );
     }
 
     #[test]

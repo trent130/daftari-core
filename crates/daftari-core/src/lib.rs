@@ -25,7 +25,7 @@ mod rounding;
 
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use error::MoneyError;
-pub use fx::convert;
+pub use fx::{convert, FxError, RateTable};
 pub use money::Money;
 pub use rate::{Rate, RateError};
 pub use registry::{CurrencyRegistry, RegistryError};
