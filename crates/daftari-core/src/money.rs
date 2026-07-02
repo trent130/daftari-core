@@ -1,4 +1,5 @@
 use crate::currency::Currency;
+use crate::error::MoneyError;
 
 /// An exact monetary amount: an integer count of the currency's minor units.
 ///
@@ -39,6 +40,37 @@ impl Money {
     /// Returns true when the amount is exactly zero minor units.
     pub fn is_zero(&self) -> bool {
         self.minor_units == 0
+    }
+
+    /// Returns the sum of `self` and `other`. Errors with
+    /// [`MoneyError::CurrencyMismatch`] when the currencies differ; amounts are never
+    /// silently converted or coerced.
+    pub fn add(&self, other: &Money) -> Result<Money, MoneyError> {
+        self.require_same_currency(other)?;
+        Ok(Money::new(
+            self.minor_units + other.minor_units,
+            self.currency,
+        ))
+    }
+
+    /// Returns `self` minus `other`. Errors with [`MoneyError::CurrencyMismatch`]
+    /// when the currencies differ.
+    pub fn sub(&self, other: &Money) -> Result<Money, MoneyError> {
+        self.require_same_currency(other)?;
+        Ok(Money::new(
+            self.minor_units - other.minor_units,
+            self.currency,
+        ))
+    }
+
+    fn require_same_currency(&self, other: &Money) -> Result<(), MoneyError> {
+        if self.currency != other.currency {
+            return Err(MoneyError::CurrencyMismatch {
+                left: self.currency,
+                right: other.currency,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -81,5 +113,41 @@ mod tests {
     fn negative_amounts_are_representable() {
         let m = Money::new(-250, kes());
         assert_eq!(m.minor_units(), -250);
+    }
+
+    #[test]
+    fn add_and_sub_work_within_one_currency() {
+        let a = Money::new(1500, kes());
+        let b = Money::new(250, kes());
+        assert_eq!(a.add(&b).unwrap(), Money::new(1750, kes()));
+        assert_eq!(a.sub(&b).unwrap(), Money::new(1250, kes()));
+        assert_eq!(b.sub(&a).unwrap(), Money::new(-1250, kes()));
+    }
+
+    #[test]
+    fn zero_is_the_additive_identity() {
+        let a = Money::new(1500, kes());
+        assert_eq!(a.add(&Money::zero(kes())).unwrap(), a);
+        assert_eq!(a.sub(&Money::zero(kes())).unwrap(), a);
+    }
+
+    #[test]
+    fn mixed_currency_arithmetic_errors() {
+        let a = Money::new(100, kes());
+        let b = Money::new(100, usd());
+        assert_eq!(
+            a.add(&b),
+            Err(MoneyError::CurrencyMismatch {
+                left: kes(),
+                right: usd()
+            })
+        );
+        assert_eq!(
+            b.sub(&a),
+            Err(MoneyError::CurrencyMismatch {
+                left: usd(),
+                right: kes()
+            })
+        );
     }
 }
