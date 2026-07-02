@@ -3,6 +3,17 @@
 //! All monetary amounts are exact integer minor units; the crate contains no floating
 //! point in any money path. Library code never reads the wall clock and never depends
 //! on `HashMap` iteration order for observable output.
+//!
+//! ```
+//! use daftari_core::{Currency, Money, Rounding};
+//!
+//! let kes = Currency::new("KES", 2)?;
+//! let gross = Money::parse("1500.00 KES", kes)?;
+//! let vat = gross.mul_ratio(16, 116, Rounding::HalfEven)?;
+//! assert_eq!(vat.to_string(), "206.90 KES");
+//! assert_eq!(gross.sub(&vat)?.to_string(), "1293.10 KES");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod currency;
 mod error;
