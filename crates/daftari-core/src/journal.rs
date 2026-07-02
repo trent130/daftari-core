@@ -269,6 +269,50 @@ mod tests {
     }
 
     #[test]
+    fn balanced_three_leg_entry_builds() {
+        // One receipt split across two revenue accounts.
+        let entry = JournalEntry::builder(EntryId(2), june15(), "mixed invoice")
+            .debit(AccountId(1), Money::new(100_000, kes()))
+            .credit(AccountId(8), Money::new(60_000, kes()))
+            .credit(AccountId(9), Money::new(40_000, kes()))
+            .build()
+            .unwrap();
+        assert_eq!(entry.postings().len(), 3);
+    }
+
+    #[test]
+    fn unbalanced_four_leg_entry_is_rejected() {
+        let err = JournalEntry::builder(EntryId(2), june15(), "four legs, off")
+            .debit(AccountId(1), Money::new(70_000, kes()))
+            .debit(AccountId(2), Money::new(30_000, kes()))
+            .credit(AccountId(8), Money::new(60_000, kes()))
+            .credit(AccountId(9), Money::new(39_000, kes()))
+            .build()
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EntryError::Unbalanced {
+                currency: kes(),
+                debits: 100_000,
+                credits: 99_000,
+            }
+        );
+    }
+
+    #[test]
+    fn many_small_legs_balance_against_one_large_leg() {
+        let mut builder = JournalEntry::builder(EntryId(3), june15(), "payroll batch");
+        for worker in 10..20 {
+            builder = builder.credit(AccountId(worker), Money::new(12_345, kes()));
+        }
+        let entry = builder
+            .debit(AccountId(5), Money::new(123_450, kes()))
+            .build()
+            .unwrap();
+        assert_eq!(entry.postings().len(), 11);
+    }
+
+    #[test]
     fn entry_with_no_postings_is_rejected() {
         let err = JournalEntry::builder(EntryId(1), june15(), "empty")
             .build()
