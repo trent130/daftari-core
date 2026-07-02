@@ -124,6 +124,14 @@ impl Account {
     pub fn currency(&self) -> Option<Currency> {
         self.currency
     }
+
+    /// Overwrites the parent link without validation. Chart-level invariants (parent
+    /// existence, type match, acyclicity) are the caller's responsibility; only
+    /// [`ChartOfAccounts::set_parent`](crate::ChartOfAccounts::set_parent) should
+    /// call this.
+    pub(crate) fn set_parent_unchecked(&mut self, parent: Option<AccountId>) {
+        self.parent = parent;
+    }
 }
 
 #[cfg(test)]

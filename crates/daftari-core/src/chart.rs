@@ -16,6 +16,17 @@ pub enum ChartError {
     /// An account referenced a parent id not present in the chart.
     #[error("parent account {0:?} does not exist")]
     MissingParent(AccountId),
+    /// A re-parenting operation targeted an account id not present in the chart.
+    #[error("account {0:?} does not exist")]
+    UnknownAccount(AccountId),
+    /// A parent assignment would make an account its own ancestor.
+    #[error("assigning parent {parent:?} to {child:?} would create a cycle")]
+    Cycle {
+        /// The account being re-parented.
+        child: AccountId,
+        /// The proposed parent.
+        parent: AccountId,
+    },
     /// An account's type differed from its parent's type. Rollups sum a subtree
     /// into the parent, which is only meaningful within one category.
     #[error("account type {child:?} does not match parent type {parent:?}")]
@@ -70,6 +81,51 @@ impl ChartOfAccounts {
         self.id_by_code
             .insert(account.code().to_owned(), account.id());
         self.by_id.insert(account.id(), account);
+        Ok(())
+    }
+
+    /// Re-parents an existing account, or detaches it when `parent` is `None`.
+    ///
+    /// The new parent must exist, must share the account's type, and must not be the
+    /// account itself or any of its descendants; violating the last rule errors with
+    /// [`ChartError::Cycle`]. Insertion alone cannot create a cycle (a new account is
+    /// nobody's ancestor), so this is the only place the check is needed.
+    pub fn set_parent(
+        &mut self,
+        child: AccountId,
+        parent: Option<AccountId>,
+    ) -> Result<(), ChartError> {
+        let child_type = self
+            .by_id
+            .get(&child)
+            .ok_or(ChartError::UnknownAccount(child))?
+            .account_type();
+        if let Some(parent_id) = parent {
+            let parent_account = self
+                .by_id
+                .get(&parent_id)
+                .ok_or(ChartError::MissingParent(parent_id))?;
+            if parent_account.account_type() != child_type {
+                return Err(ChartError::ParentTypeMismatch {
+                    child: child_type,
+                    parent: parent_account.account_type(),
+                });
+            }
+            // Walk from the proposed parent to the root; meeting `child` on the way
+            // means `parent` is inside `child`'s subtree.
+            let mut cursor = Some(parent_id);
+            while let Some(current) = cursor {
+                if current == child {
+                    return Err(ChartError::Cycle {
+                        child,
+                        parent: parent_id,
+                    });
+                }
+                cursor = self.by_id.get(&current).and_then(|a| a.parent());
+            }
+        }
+        let account = self.by_id.get_mut(&child).expect("existence checked above");
+        account.set_parent_unchecked(parent);
         Ok(())
     }
 
@@ -178,6 +234,55 @@ mod tests {
             Err(ChartError::MissingParent(AccountId(99)))
         );
         assert!(chart.is_empty());
+    }
+
+    #[test]
+    fn set_parent_rejects_a_direct_cycle() {
+        let mut chart = ChartOfAccounts::new();
+        chart.insert(asset(1, "1000", None)).unwrap();
+        assert_eq!(
+            chart.set_parent(AccountId(1), Some(AccountId(1))),
+            Err(ChartError::Cycle {
+                child: AccountId(1),
+                parent: AccountId(1),
+            })
+        );
+    }
+
+    #[test]
+    fn set_parent_rejects_an_indirect_cycle() {
+        let mut chart = ChartOfAccounts::new();
+        chart.insert(asset(1, "1000", None)).unwrap();
+        chart.insert(asset(2, "1100", Some(AccountId(1)))).unwrap();
+        chart.insert(asset(3, "1110", Some(AccountId(2)))).unwrap();
+        // Hanging the root under its grandchild would close the loop 1 -> 3 -> 2 -> 1.
+        assert_eq!(
+            chart.set_parent(AccountId(1), Some(AccountId(3))),
+            Err(ChartError::Cycle {
+                child: AccountId(1),
+                parent: AccountId(3),
+            })
+        );
+        // The failed attempt must not have modified the tree.
+        assert_eq!(chart.get(AccountId(1)).unwrap().parent(), None);
+    }
+
+    #[test]
+    fn set_parent_allows_moves_within_a_valid_deep_tree() {
+        let mut chart = ChartOfAccounts::new();
+        chart.insert(asset(1, "1000", None)).unwrap();
+        chart.insert(asset(2, "1100", Some(AccountId(1)))).unwrap();
+        chart.insert(asset(3, "1110", Some(AccountId(2)))).unwrap();
+        chart.insert(asset(4, "1200", Some(AccountId(1)))).unwrap();
+        // Moving a leaf across the tree is legal.
+        chart.set_parent(AccountId(3), Some(AccountId(4))).unwrap();
+        assert_eq!(
+            chart.get(AccountId(3)).unwrap().parent(),
+            Some(AccountId(4))
+        );
+        // Detaching is legal too.
+        chart.set_parent(AccountId(3), None).unwrap();
+        assert_eq!(chart.get(AccountId(3)).unwrap().parent(), None);
     }
 
     #[test]
