@@ -110,6 +110,16 @@ impl Account {
         self.contra
     }
 
+    /// Returns true when a posting denominated in `currency` may be recorded against
+    /// this account. A single-currency account (currency `Some`) accepts only its own
+    /// currency; a multi-currency account (currency `None`) accepts any currency.
+    pub fn accepts_currency(&self, currency: Currency) -> bool {
+        match self.currency {
+            Some(own) => own == currency,
+            None => true,
+        }
+    }
+
     /// Returns the side this account normally carries its balance on: the type's
     /// normal side, inverted for contra accounts.
     pub fn normal_side(&self) -> Direction {
@@ -241,6 +251,38 @@ mod tests {
         let cash = Account::new(AccountId(1), "1000", "Cash", AccountType::Asset, None, None);
         assert!(!cash.is_contra());
         assert_eq!(cash.normal_side(), Direction::Debit);
+    }
+
+    #[test]
+    fn single_currency_account_rejects_foreign_postings() {
+        let kes = Currency::new("KES", 2).unwrap();
+        let usd = Currency::new("USD", 2).unwrap();
+        let cash = Account::new(
+            AccountId(1),
+            "1000",
+            "Cash",
+            AccountType::Asset,
+            None,
+            Some(kes),
+        );
+        assert!(cash.accepts_currency(kes));
+        assert!(!cash.accepts_currency(usd));
+    }
+
+    #[test]
+    fn multi_currency_account_accepts_any_currency() {
+        let kes = Currency::new("KES", 2).unwrap();
+        let jpy = Currency::new("JPY", 0).unwrap();
+        let clearing = Account::new(
+            AccountId(2),
+            "1900",
+            "FX clearing",
+            AccountType::Asset,
+            None,
+            None,
+        );
+        assert!(clearing.accepts_currency(kes));
+        assert!(clearing.accepts_currency(jpy));
     }
 
     #[test]
