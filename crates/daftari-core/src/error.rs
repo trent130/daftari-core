@@ -20,4 +20,8 @@ pub enum MoneyError {
     /// A division was attempted with a zero denominator.
     #[error("division by zero")]
     DivisionByZero,
+    /// A money string did not match the expected `[-]digits[.digits] CODE` form for
+    /// the currency it was parsed against.
+    #[error("invalid money string: {0}")]
+    InvalidFormat(String),
 }

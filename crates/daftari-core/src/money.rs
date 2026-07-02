@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::currency::Currency;
 use crate::error::MoneyError;
 use crate::rounding::{round_div, Rounding};
@@ -82,6 +84,64 @@ impl Money {
         Ok(Money::new(rounded, self.currency))
     }
 
+    /// Parses a display-form money string (`"15.00 KES"`, `"-7 JPY"`) against a known
+    /// currency. The code in the string must equal `currency`'s code, and the number
+    /// of fractional digits must not exceed the currency's exponent; missing digits
+    /// are treated as trailing zeros, so `"15.5 KES"` parses as 1550 minor units.
+    /// Errors with [`MoneyError::InvalidFormat`] on any deviation from that shape.
+    pub fn parse(input: &str, currency: Currency) -> Result<Money, MoneyError> {
+        let bad = |msg: &str| MoneyError::InvalidFormat(format!("{msg}: {input:?}"));
+        let mut parts = input.split_whitespace();
+        let amount = parts.next().ok_or_else(|| bad("missing amount"))?;
+        let code = parts.next().ok_or_else(|| bad("missing currency code"))?;
+        if parts.next().is_some() {
+            return Err(bad("trailing tokens after currency code"));
+        }
+        if code != currency.code() {
+            return Err(bad("currency code does not match"));
+        }
+
+        let (negative, digits) = match amount.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, amount),
+        };
+        let (int_part, frac_part) = match digits.split_once('.') {
+            Some((i, f)) => (i, f),
+            None => (digits, ""),
+        };
+        if int_part.is_empty() || !int_part.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad("integer part must be one or more digits"));
+        }
+        if !frac_part.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad("fractional part must be digits"));
+        }
+        let exponent = usize::from(currency.exponent());
+        if frac_part.len() > exponent {
+            return Err(bad("more fractional digits than the currency exponent"));
+        }
+
+        let scale = 10i128.pow(currency.exponent().into());
+        let int_units: i128 = int_part
+            .parse()
+            .map_err(|_| bad("integer part out of range"))?;
+        // Right-pad the fractional digits to the currency exponent so "15.5" and
+        // "15.50" denote the same amount.
+        let frac_scaled: i128 = if frac_part.is_empty() {
+            0
+        } else {
+            let frac: i128 = frac_part
+                .parse()
+                .map_err(|_| bad("fractional part out of range"))?;
+            frac * 10i128.pow((exponent - frac_part.len()) as u32)
+        };
+        let magnitude = int_units
+            .checked_mul(scale)
+            .and_then(|v| v.checked_add(frac_scaled))
+            .ok_or(MoneyError::Overflow)?;
+        let minor = if negative { -magnitude } else { magnitude };
+        Ok(Money::new(minor, currency))
+    }
+
     fn require_same_currency(&self, other: &Money) -> Result<(), MoneyError> {
         if self.currency != other.currency {
             return Err(MoneyError::CurrencyMismatch {
@@ -90,6 +150,30 @@ impl Money {
             });
         }
         Ok(())
+    }
+}
+
+impl fmt::Display for Money {
+    /// Formats the amount as `[-]units[.frac] CODE`, with the fractional part padded
+    /// to exactly the currency exponent and omitted entirely for exponent-0
+    /// currencies: 1500 KES minor units prints as `15.00 KES`, 1500 JPY as `1500 JPY`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let exponent = u32::from(self.currency.exponent());
+        let scale = 10u128.pow(exponent);
+        let magnitude = self.minor_units.unsigned_abs();
+        let sign = if self.minor_units < 0 { "-" } else { "" };
+        let int_part = magnitude / scale;
+        if exponent == 0 {
+            write!(f, "{sign}{int_part} {}", self.currency.code())
+        } else {
+            let frac_part = magnitude % scale;
+            let width = exponent as usize;
+            write!(
+                f,
+                "{sign}{int_part}.{frac_part:0width$} {}",
+                self.currency.code()
+            )
+        }
     }
 }
 
@@ -217,6 +301,66 @@ mod tests {
             big.mul_ratio(2, 1, Rounding::HalfEven),
             Err(MoneyError::Overflow)
         );
+    }
+
+    #[test]
+    fn display_honours_currency_exponent() {
+        let jpy = Currency::new("JPY", 0).unwrap();
+        assert_eq!(Money::new(1500, kes()).to_string(), "15.00 KES");
+        assert_eq!(Money::new(-1500, kes()).to_string(), "-15.00 KES");
+        assert_eq!(Money::new(5, kes()).to_string(), "0.05 KES");
+        assert_eq!(Money::new(1500, jpy).to_string(), "1500 JPY");
+        assert_eq!(Money::new(-3, jpy).to_string(), "-3 JPY");
+    }
+
+    #[test]
+    fn parse_and_display_round_trip() {
+        let jpy = Currency::new("JPY", 0).unwrap();
+        for (minor, currency) in [
+            (1500, kes()),
+            (-1500, kes()),
+            (5, kes()),
+            (0, kes()),
+            (1500, jpy),
+            (-3, jpy),
+        ] {
+            let m = Money::new(minor, currency);
+            assert_eq!(Money::parse(&m.to_string(), currency).unwrap(), m);
+        }
+    }
+
+    #[test]
+    fn parse_accepts_short_fractions_and_leading_zeros() {
+        assert_eq!(Money::parse("15.5 KES", kes()).unwrap().minor_units(), 1550);
+        assert_eq!(
+            Money::parse("007.50 KES", kes()).unwrap().minor_units(),
+            750
+        );
+        assert_eq!(Money::parse("15 KES", kes()).unwrap().minor_units(), 1500);
+    }
+
+    #[test]
+    fn parse_rejects_malformed_input() {
+        let jpy = Currency::new("JPY", 0).unwrap();
+        for input in [
+            "15.00",      // missing code
+            "15.00 USD",  // wrong code for the target currency
+            "15.001 KES", // more fractional digits than the exponent
+            "1.5 JPY",    // any fraction for an exponent-0 currency
+            ".50 KES",    // empty integer part
+            "1,500.00 KES",
+            "15.00 KES extra",
+            "abc KES",
+        ] {
+            let currency = if input.contains("JPY") { jpy } else { kes() };
+            assert!(
+                matches!(
+                    Money::parse(input, currency),
+                    Err(MoneyError::InvalidFormat(_))
+                ),
+                "{input:?} should be rejected"
+            );
+        }
     }
 
     #[test]
