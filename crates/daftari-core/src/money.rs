@@ -1,5 +1,6 @@
 use crate::currency::Currency;
 use crate::error::MoneyError;
+use crate::rounding::{round_div, Rounding};
 
 /// An exact monetary amount: an integer count of the currency's minor units.
 ///
@@ -65,6 +66,20 @@ impl Money {
             .checked_sub(other.minor_units)
             .ok_or(MoneyError::Overflow)?;
         Ok(Money::new(diff, self.currency))
+    }
+
+    /// Scales the amount by the rational `num / den`, rounding the result to whole
+    /// minor units according to `mode`. The currency is unchanged. Errors with
+    /// [`MoneyError::DivisionByZero`] when `den` is zero and
+    /// [`MoneyError::Overflow`] when the intermediate product or the rounded result
+    /// does not fit in `i128`.
+    pub fn mul_ratio(&self, num: i128, den: i128, mode: Rounding) -> Result<Money, MoneyError> {
+        let scaled = self
+            .minor_units
+            .checked_mul(num)
+            .ok_or(MoneyError::Overflow)?;
+        let rounded = round_div(scaled, den, mode)?;
+        Ok(Money::new(rounded, self.currency))
     }
 
     fn require_same_currency(&self, other: &Money) -> Result<(), MoneyError> {
@@ -151,6 +166,57 @@ mod tests {
         let one = Money::new(1, kes());
         assert_eq!(a.sub(&one), Err(MoneyError::Overflow));
         assert_eq!(a.sub(&Money::zero(kes())).unwrap(), a);
+    }
+
+    #[test]
+    fn mul_ratio_scales_and_rounds_half_even_by_default_choice() {
+        // 15.00 KES * 1/3 = 5.00 KES exactly.
+        let m = Money::new(1500, kes());
+        assert_eq!(
+            m.mul_ratio(1, 3, Rounding::HalfEven).unwrap(),
+            Money::new(500, kes())
+        );
+    }
+
+    #[test]
+    fn mul_ratio_half_even_and_half_up_diverge_on_the_tie() {
+        // 0.25 KES * 1/2 = 0.125 KES: the tie lands between 12 and 13 minor units.
+        let m = Money::new(25, kes());
+        assert_eq!(
+            m.mul_ratio(1, 2, Rounding::HalfEven).unwrap().minor_units(),
+            12
+        );
+        assert_eq!(
+            m.mul_ratio(1, 2, Rounding::HalfUp).unwrap().minor_units(),
+            13
+        );
+    }
+
+    #[test]
+    fn mul_ratio_handles_negative_amounts() {
+        let m = Money::new(-25, kes());
+        assert_eq!(
+            m.mul_ratio(1, 2, Rounding::HalfUp).unwrap().minor_units(),
+            -13
+        );
+        assert_eq!(
+            m.mul_ratio(1, 2, Rounding::Down).unwrap().minor_units(),
+            -12
+        );
+    }
+
+    #[test]
+    fn mul_ratio_errors_on_zero_denominator_and_overflow() {
+        let m = Money::new(100, kes());
+        assert_eq!(
+            m.mul_ratio(1, 0, Rounding::HalfEven),
+            Err(MoneyError::DivisionByZero)
+        );
+        let big = Money::new(i128::MAX, kes());
+        assert_eq!(
+            big.mul_ratio(2, 1, Rounding::HalfEven),
+            Err(MoneyError::Overflow)
+        );
     }
 
     #[test]
