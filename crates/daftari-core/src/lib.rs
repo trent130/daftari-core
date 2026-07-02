@@ -15,6 +15,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod account;
 mod currency;
 mod error;
 mod fx;
@@ -23,6 +24,7 @@ mod rate;
 mod registry;
 mod rounding;
 
+pub use account::{AccountType, Direction};
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use error::MoneyError;
 pub use fx::{convert, FxError, RateTable};
