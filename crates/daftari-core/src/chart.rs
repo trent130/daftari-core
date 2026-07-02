@@ -139,6 +139,39 @@ impl ChartOfAccounts {
         self.id_by_code.get(code).and_then(|id| self.by_id.get(id))
     }
 
+    /// Returns the direct children of `parent`, sorted by account code. The order is
+    /// stable across runs and independent of insertion order.
+    pub fn children_of(&self, parent: AccountId) -> Vec<&Account> {
+        let mut children: Vec<&Account> = self
+            .by_id
+            .values()
+            .filter(|a| a.parent() == Some(parent))
+            .collect();
+        children.sort_by_key(|a| a.code().to_owned());
+        children
+    }
+
+    /// Returns every account in `root`'s subtree, excluding `root` itself, in
+    /// depth-first order with siblings visited in code order. The order is stable
+    /// across runs and independent of insertion order.
+    pub fn descendants_of(&self, root: AccountId) -> Vec<&Account> {
+        let mut result = Vec::new();
+        // Depth-first with an explicit stack; children are pushed in reverse code
+        // order so they pop in code order.
+        let mut stack: Vec<AccountId> = self
+            .children_of(root)
+            .iter()
+            .rev()
+            .map(|a| a.id())
+            .collect();
+        while let Some(id) = stack.pop() {
+            let account = self.by_id.get(&id).expect("child ids come from the chart");
+            result.push(account);
+            stack.extend(self.children_of(id).iter().rev().map(|a| a.id()));
+        }
+        result
+    }
+
     /// Returns the number of accounts in the chart.
     pub fn len(&self) -> usize {
         self.by_id.len()
@@ -283,6 +316,46 @@ mod tests {
         // Detaching is legal too.
         chart.set_parent(AccountId(3), None).unwrap();
         assert_eq!(chart.get(AccountId(3)).unwrap().parent(), None);
+    }
+
+    #[test]
+    fn children_are_sorted_by_code_regardless_of_insertion_order() {
+        let mut chart = ChartOfAccounts::new();
+        chart.insert(asset(1, "1000", None)).unwrap();
+        // Insert children out of code order and with ids out of order.
+        chart.insert(asset(5, "1300", Some(AccountId(1)))).unwrap();
+        chart.insert(asset(2, "1100", Some(AccountId(1)))).unwrap();
+        chart.insert(asset(9, "1200", Some(AccountId(1)))).unwrap();
+        let codes: Vec<&str> = chart
+            .children_of(AccountId(1))
+            .iter()
+            .map(|a| a.code())
+            .collect();
+        assert_eq!(codes, ["1100", "1200", "1300"]);
+    }
+
+    #[test]
+    fn a_leaf_has_no_children_or_descendants() {
+        let mut chart = ChartOfAccounts::new();
+        chart.insert(asset(1, "1000", None)).unwrap();
+        assert!(chart.children_of(AccountId(1)).is_empty());
+        assert!(chart.descendants_of(AccountId(1)).is_empty());
+    }
+
+    #[test]
+    fn descendants_walk_the_subtree_depth_first_in_code_order() {
+        let mut chart = ChartOfAccounts::new();
+        chart.insert(asset(1, "1000", None)).unwrap();
+        chart.insert(asset(3, "1200", Some(AccountId(1)))).unwrap();
+        chart.insert(asset(2, "1100", Some(AccountId(1)))).unwrap();
+        chart.insert(asset(4, "1110", Some(AccountId(2)))).unwrap();
+        chart.insert(asset(5, "1210", Some(AccountId(3)))).unwrap();
+        let codes: Vec<&str> = chart
+            .descendants_of(AccountId(1))
+            .iter()
+            .map(|a| a.code())
+            .collect();
+        assert_eq!(codes, ["1100", "1110", "1200", "1210"]);
     }
 
     #[test]
