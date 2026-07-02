@@ -16,6 +16,7 @@
 //! ```
 
 mod account;
+mod chart;
 mod currency;
 mod error;
 mod fx;
@@ -25,6 +26,7 @@ mod registry;
 mod rounding;
 
 pub use account::{Account, AccountId, AccountType, Direction};
+pub use chart::{ChartError, ChartOfAccounts};
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use error::MoneyError;
 pub use fx::{convert, FxError, RateTable};
