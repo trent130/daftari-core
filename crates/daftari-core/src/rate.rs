@@ -1,0 +1,128 @@
+use thiserror::Error;
+
+/// Errors produced when constructing or transforming a [`Rate`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum RateError {
+    /// The denominator was zero.
+    #[error("rate denominator must not be zero")]
+    ZeroDenominator,
+    /// A zero rate was inverted, which would require a zero denominator.
+    #[error("cannot invert a zero rate")]
+    ZeroNumerator,
+    /// Normalisation could not represent the reduced value in `i128` (only possible
+    /// when a component is `i128::MIN` and the sign must flip).
+    #[error("rate does not fit in i128 after normalisation")]
+    Overflow,
+}
+
+/// An exact rational exchange rate `num / den`.
+///
+/// Rates are normalised at construction: the fraction is reduced to lowest terms and
+/// the sign lives on the numerator, so the denominator is always positive. Equality
+/// therefore compares mathematical value: `Rate::new(50, 100)` equals
+/// `Rate::new(1, 2)`. Rates are never represented in floating point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rate {
+    num: i128,
+    den: i128,
+}
+
+impl Rate {
+    /// Builds a rate from a numerator and denominator, reducing to lowest terms and
+    /// moving the sign onto the numerator. Errors with [`RateError::ZeroDenominator`]
+    /// when `den` is zero and [`RateError::Overflow`] when the normalised value does
+    /// not fit in `i128`.
+    pub fn new(num: i128, den: i128) -> Result<Self, RateError> {
+        if den == 0 {
+            return Err(RateError::ZeroDenominator);
+        }
+        let divisor = gcd(num.unsigned_abs(), den.unsigned_abs());
+        // gcd is nonzero because den is nonzero.
+        let num_abs = num.unsigned_abs() / divisor;
+        let den_abs = den.unsigned_abs() / divisor;
+        let negative = (num < 0) != (den < 0) && num != 0;
+        let num = to_signed(num_abs, negative)?;
+        let den = to_signed(den_abs, false)?;
+        Ok(Self { num, den })
+    }
+
+    /// Returns the identity rate `1/1`.
+    pub fn one() -> Self {
+        Self { num: 1, den: 1 }
+    }
+
+    /// Returns the reduced numerator, carrying the sign of the rate.
+    pub fn num(&self) -> i128 {
+        self.num
+    }
+
+    /// Returns the reduced denominator, always positive.
+    pub fn den(&self) -> i128 {
+        self.den
+    }
+}
+
+/// Greatest common divisor by the Euclidean algorithm. Returns the nonzero operand
+/// when the other is zero; both zero returns zero.
+fn gcd(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+fn to_signed(magnitude: u128, negative: bool) -> Result<i128, RateError> {
+    if negative {
+        // i128::MIN's magnitude is representable only as a negative value.
+        if magnitude == i128::MIN.unsigned_abs() {
+            return Ok(i128::MIN);
+        }
+        let value: i128 = magnitude.try_into().map_err(|_| RateError::Overflow)?;
+        Ok(-value)
+    } else {
+        magnitude.try_into().map_err(|_| RateError::Overflow)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_reduces_to_lowest_terms() {
+        let r = Rate::new(50, 100).unwrap();
+        assert_eq!((r.num(), r.den()), (1, 2));
+        let r = Rate::new(130, 1).unwrap();
+        assert_eq!((r.num(), r.den()), (130, 1));
+    }
+
+    #[test]
+    fn zero_denominator_errors() {
+        assert_eq!(Rate::new(1, 0), Err(RateError::ZeroDenominator));
+    }
+
+    #[test]
+    fn sign_normalises_onto_the_numerator() {
+        let r = Rate::new(1, -2).unwrap();
+        assert_eq!((r.num(), r.den()), (-1, 2));
+        let r = Rate::new(-1, -2).unwrap();
+        assert_eq!((r.num(), r.den()), (1, 2));
+        let r = Rate::new(-3, 6).unwrap();
+        assert_eq!((r.num(), r.den()), (-1, 2));
+    }
+
+    #[test]
+    fn zero_numerator_normalises_without_a_sign() {
+        let r = Rate::new(0, -5).unwrap();
+        assert_eq!((r.num(), r.den()), (0, 1));
+    }
+
+    #[test]
+    fn extreme_magnitudes_that_cannot_normalise_error() {
+        // |i128::MIN| does not fit in a positive i128, so it cannot become a
+        // denominator, and gcd 1 leaves it unreduced.
+        assert_eq!(Rate::new(1, i128::MIN), Err(RateError::Overflow));
+        // As a numerator the negative form is representable.
+        assert!(Rate::new(i128::MIN, 1).is_ok());
+    }
+}
