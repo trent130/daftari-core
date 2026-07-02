@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use thiserror::Error;
 
 use crate::account::{AccountId, Direction};
+use crate::chart::ChartOfAccounts;
 use crate::currency::Currency;
 use crate::date::Date;
 use crate::money::Money;
@@ -29,6 +30,17 @@ pub enum EntryError {
     /// the leg, never by a negative amount.
     #[error("posting amounts must be non-negative")]
     NegativeAmount,
+    /// A posting referenced an account id not present in the chart.
+    #[error("posting references unknown account {0:?}")]
+    UnknownAccount(AccountId),
+    /// A posting's currency violated the target account's currency policy.
+    #[error("account {account:?} does not accept postings in {currency}")]
+    CurrencyNotAccepted {
+        /// The single-currency account that rejected the leg.
+        account: AccountId,
+        /// The denomination of the offending posting.
+        currency: Currency,
+    },
 }
 
 /// Opaque identifier for a journal entry.
@@ -194,6 +206,27 @@ impl EntryBuilder {
             postings: self.postings,
         })
     }
+
+    /// Runs the same validation as [`EntryBuilder::build`], then checks every leg
+    /// against `chart`: the account must exist ([`EntryError::UnknownAccount`]) and
+    /// must accept the posting's currency ([`EntryError::CurrencyNotAccepted`]).
+    /// Structural errors are reported before chart errors.
+    pub fn build_against(self, chart: &ChartOfAccounts) -> Result<JournalEntry, EntryError> {
+        let entry = self.build()?;
+        for posting in entry.postings() {
+            let account = chart
+                .get(posting.account())
+                .ok_or(EntryError::UnknownAccount(posting.account()))?;
+            let currency = posting.amount().currency();
+            if !account.accepts_currency(currency) {
+                return Err(EntryError::CurrencyNotAccepted {
+                    account: posting.account(),
+                    currency,
+                });
+            }
+        }
+        Ok(entry)
+    }
 }
 
 #[cfg(test)]
@@ -358,6 +391,68 @@ mod tests {
             .credit(AccountId(3), Money::new(100, usd()))
             .build();
         assert!(matches!(result, Err(EntryError::Unbalanced { .. })));
+    }
+
+    fn sample_chart() -> ChartOfAccounts {
+        let json = include_str!("../../../fixtures/chart.json");
+        ChartOfAccounts::from_json(json).unwrap()
+    }
+
+    #[test]
+    fn build_against_accepts_a_valid_entry() {
+        let chart = sample_chart();
+        // 1010 is the KES M-Pesa till; 4000 is multi-currency revenue.
+        let till = chart.get_by_code("1010").unwrap().id();
+        let revenue = chart.get_by_code("4000").unwrap().id();
+        let entry = JournalEntry::builder(EntryId(5), june15(), "consulting fee")
+            .debit(till, Money::new(250_000, kes()))
+            .credit(revenue, Money::new(250_000, kes()))
+            .build_against(&chart);
+        assert!(entry.is_ok());
+    }
+
+    #[test]
+    fn build_against_rejects_unknown_accounts() {
+        let chart = sample_chart();
+        let revenue = chart.get_by_code("4000").unwrap().id();
+        let err = JournalEntry::builder(EntryId(5), june15(), "ghost account")
+            .debit(AccountId(999), Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()))
+            .build_against(&chart)
+            .unwrap_err();
+        assert_eq!(err, EntryError::UnknownAccount(AccountId(999)));
+    }
+
+    #[test]
+    fn build_against_rejects_currency_policy_violations() {
+        let chart = sample_chart();
+        // 1010 is fixed to KES; a USD leg against it must fail even though the
+        // entry itself balances.
+        let till = chart.get_by_code("1010").unwrap().id();
+        let revenue = chart.get_by_code("4000").unwrap().id();
+        let err = JournalEntry::builder(EntryId(5), june15(), "usd into kes till")
+            .debit(till, Money::new(100, usd()))
+            .credit(revenue, Money::new(100, usd()))
+            .build_against(&chart)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EntryError::CurrencyNotAccepted {
+                account: till,
+                currency: usd(),
+            }
+        );
+    }
+
+    #[test]
+    fn build_against_reports_structural_errors_first() {
+        let chart = sample_chart();
+        let err = JournalEntry::builder(EntryId(5), june15(), "unknown and unbalanced")
+            .debit(AccountId(999), Money::new(100, kes()))
+            .credit(AccountId(998), Money::new(99, kes()))
+            .build_against(&chart)
+            .unwrap_err();
+        assert!(matches!(err, EntryError::Unbalanced { .. }));
     }
 
     #[test]
