@@ -33,7 +33,7 @@ pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use date::{Date, DateError};
 pub use error::MoneyError;
 pub use fx::{convert, FxError, RateTable};
-pub use journal::{EntryBuilder, EntryError, EntryId, JournalEntry, Posting};
+pub use journal::{entries_from_json, EntryBuilder, EntryError, EntryId, JournalEntry, Posting};
 pub use money::Money;
 pub use rate::{Rate, RateError};
 pub use registry::{CurrencyRegistry, RegistryError};

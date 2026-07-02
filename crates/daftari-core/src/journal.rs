@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::account::{AccountId, Direction};
@@ -33,6 +34,9 @@ pub enum EntryError {
     /// A posting referenced an account id not present in the chart.
     #[error("posting references unknown account {0:?}")]
     UnknownAccount(AccountId),
+    /// A journal fixture could not be parsed as JSON in the expected shape.
+    #[error("malformed journal fixture: {0}")]
+    MalformedFixture(String),
     /// A posting's currency violated the target account's currency policy.
     #[error("account {account:?} does not accept postings in {currency}")]
     CurrencyNotAccepted {
@@ -44,7 +48,8 @@ pub enum EntryError {
 }
 
 /// Opaque identifier for a journal entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct EntryId(pub u64);
 
 /// One leg of a journal entry: an amount posted to an account on one side of the
@@ -53,7 +58,7 @@ pub struct EntryId(pub u64);
 /// The amount is always non-negative in a well-formed posting; sign is carried by
 /// the direction, so "reduce cash by 100" is a credit of 100, not a debit of -100.
 /// Construction here does not enforce that; entry-level validation does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Posting {
     account: AccountId,
     direction: Direction,
@@ -95,7 +100,11 @@ impl Posting {
 }
 
 /// A balanced multi-leg journal entry: the unit of recording in the ledger.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Serialization is plain; deserialization goes through a shadow struct that
+/// re-runs the full [`EntryBuilder::build`] validation, so an unbalanced entry can
+/// never enter the system via a fixture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct JournalEntry {
     id: EntryId,
     value_date: Date,
@@ -134,6 +143,37 @@ impl JournalEntry {
     pub fn postings(&self) -> &[Posting] {
         &self.postings
     }
+}
+
+/// Wire form of a journal entry; validation happens after parsing.
+#[derive(Deserialize)]
+struct JournalEntryRepr {
+    id: EntryId,
+    value_date: Date,
+    narration: String,
+    postings: Vec<Posting>,
+}
+
+impl<'de> Deserialize<'de> for JournalEntry {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let repr = JournalEntryRepr::deserialize(deserializer)?;
+        let mut builder = JournalEntry::builder(repr.id, repr.value_date, repr.narration);
+        for posting in repr.postings {
+            builder = builder.leg(
+                posting.account(),
+                posting.direction(),
+                *posting.amount(),
+                Some(posting.value_date()),
+            );
+        }
+        builder.build().map_err(serde::de::Error::custom)
+    }
+}
+
+/// Parses a JSON array of journal entries, re-validating each one. Errors with
+/// [`EntryError::MalformedFixture`] on parse or validation failure.
+pub fn entries_from_json(json: &str) -> Result<Vec<JournalEntry>, EntryError> {
+    serde_json::from_str(json).map_err(|e| EntryError::MalformedFixture(e.to_string()))
 }
 
 /// Accumulates postings for a [`JournalEntry`] and validates the whole entry when
@@ -501,6 +541,47 @@ mod tests {
         assert_eq!(entry.postings()[1].value_date(), june15());
         // The entry-level date is unchanged by per-leg overrides.
         assert_eq!(entry.value_date(), june15());
+    }
+
+    #[test]
+    fn serde_round_trips_a_valid_entry() {
+        let entry = JournalEntry::builder(EntryId(7), june15(), "round trip")
+            .debit(AccountId(1), Money::new(100, kes()))
+            .credit(AccountId(8), Money::new(100, kes()))
+            .build()
+            .unwrap();
+        let json = serde_json::to_string(&entry).unwrap();
+        let back: JournalEntry = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, entry);
+    }
+
+    #[test]
+    fn deserialization_rejects_an_unbalanced_entry() {
+        let json = r#"{
+            "id": 1,
+            "value_date": "2024-06-15",
+            "narration": "tampered",
+            "postings": [
+                {"account": 1, "direction": "debit",
+                 "amount": {"minor_units": 100, "currency": {"code": "KES", "exponent": 2}},
+                 "value_date": "2024-06-15"},
+                {"account": 8, "direction": "credit",
+                 "amount": {"minor_units": 99, "currency": {"code": "KES", "exponent": 2}},
+                 "value_date": "2024-06-15"}
+            ]
+        }"#;
+        assert!(serde_json::from_str::<JournalEntry>(json).is_err());
+    }
+
+    #[test]
+    fn entries_load_from_the_sample_fixture() {
+        let json = include_str!("../../../fixtures/journal.json");
+        let entries = entries_from_json(json).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].narration(), "Consulting invoice 001 settled");
+        // The cheque entry carries a per-leg value date later than the entry date.
+        let cheque = &entries[2];
+        assert!(cheque.postings()[0].value_date() > cheque.value_date());
     }
 
     #[test]

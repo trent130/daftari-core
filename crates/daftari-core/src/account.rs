@@ -1,17 +1,21 @@
+use serde::{Deserialize, Serialize};
+
 use crate::currency::Currency;
 
 /// Opaque identifier for an account within one chart of accounts.
 ///
 /// Identifiers are assigned by the caller (typically a deterministic sequence);
 /// this type never generates values itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct AccountId(pub u64);
 
 /// The side of the ledger a balance naturally sits on.
 ///
 /// This is both the "normal balance" side of an account type and, from Phase 4
 /// onward, the direction of a posting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Direction {
     /// The left side: increases assets and expenses.
     Debit,
