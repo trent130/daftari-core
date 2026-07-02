@@ -4,10 +4,6 @@
 //! point in any money path. Library code never reads the wall clock and never depends
 //! on `HashMap` iteration order for observable output.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn workspace_compiles_and_runs_tests() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+mod currency;
+
+pub use currency::{Currency, CurrencyError, MAX_EXPONENT};

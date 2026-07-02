@@ -7,3 +7,4 @@ repository.workspace = true
 description = "Core ledger primitives: money, currencies, accounts, journal entries"
 
 [dependencies]
+thiserror = "1"
