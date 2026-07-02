@@ -51,6 +51,18 @@ impl Rate {
         Self { num: 1, den: 1 }
     }
 
+    /// Returns the reciprocal rate `den / num`, preserving the sign convention.
+    /// Errors with [`RateError::ZeroNumerator`] when the rate is zero: a zero rate
+    /// has no reciprocal.
+    pub fn invert(&self) -> Result<Self, RateError> {
+        if self.num == 0 {
+            return Err(RateError::ZeroNumerator);
+        }
+        // The stored form is already reduced, so the swapped fraction is reduced too;
+        // Rate::new only re-applies the sign convention.
+        Rate::new(self.den, self.num)
+    }
+
     /// Returns the reduced numerator, carrying the sign of the rate.
     pub fn num(&self) -> i128 {
         self.num
@@ -115,6 +127,41 @@ mod tests {
     fn zero_numerator_normalises_without_a_sign() {
         let r = Rate::new(0, -5).unwrap();
         assert_eq!((r.num(), r.den()), (0, 1));
+    }
+
+    #[test]
+    fn invert_swaps_numerator_and_denominator() {
+        let r = Rate::new(1, 3).unwrap();
+        let inv = r.invert().unwrap();
+        assert_eq!((inv.num(), inv.den()), (3, 1));
+    }
+
+    #[test]
+    fn invert_round_trips() {
+        for (num, den) in [(1, 3), (130, 1), (-7, 5), (25, 100)] {
+            let r = Rate::new(num, den).unwrap();
+            assert_eq!(r.invert().unwrap().invert().unwrap(), r);
+        }
+    }
+
+    #[test]
+    fn invert_keeps_the_sign_on_the_numerator() {
+        let r = Rate::new(-1, 2).unwrap();
+        let inv = r.invert().unwrap();
+        assert_eq!((inv.num(), inv.den()), (-2, 1));
+    }
+
+    #[test]
+    fn invert_of_zero_errors() {
+        let zero = Rate::new(0, 7).unwrap();
+        assert_eq!(zero.invert(), Err(RateError::ZeroNumerator));
+    }
+
+    #[test]
+    fn equality_compares_reduced_form() {
+        assert_eq!(Rate::new(50, 100).unwrap(), Rate::new(1, 2).unwrap());
+        assert_eq!(Rate::new(-50, 100).unwrap(), Rate::new(1, -2).unwrap());
+        assert_ne!(Rate::new(1, 2).unwrap(), Rate::new(2, 1).unwrap());
     }
 
     #[test]
