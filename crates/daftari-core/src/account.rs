@@ -70,6 +70,7 @@ pub struct Account {
     account_type: AccountType,
     parent: Option<AccountId>,
     currency: Option<Currency>,
+    contra: bool,
 }
 
 impl Account {
@@ -91,6 +92,31 @@ impl Account {
             account_type,
             parent,
             currency,
+            contra: false,
+        }
+    }
+
+    /// Marks the account as a contra account and returns it. A contra account
+    /// offsets its own category (accumulated depreciation against assets, sales
+    /// returns against revenue) and therefore carries its normal balance on the
+    /// opposite side of its type.
+    pub fn contra(mut self) -> Self {
+        self.contra = true;
+        self
+    }
+
+    /// Returns true when the account is a contra account.
+    pub fn is_contra(&self) -> bool {
+        self.contra
+    }
+
+    /// Returns the side this account normally carries its balance on: the type's
+    /// normal side, inverted for contra accounts.
+    pub fn normal_side(&self) -> Direction {
+        if self.contra {
+            self.account_type.normal_side().opposite()
+        } else {
+            self.account_type.normal_side()
         }
     }
 
@@ -182,6 +208,39 @@ mod tests {
         );
         assert_eq!(child.parent(), Some(AccountId(1)));
         assert_eq!(child.currency(), None);
+    }
+
+    #[test]
+    fn contra_account_inverts_its_types_normal_side() {
+        let depreciation = Account::new(
+            AccountId(3),
+            "1500",
+            "Accumulated depreciation",
+            AccountType::Asset,
+            None,
+            None,
+        )
+        .contra();
+        assert!(depreciation.is_contra());
+        assert_eq!(depreciation.normal_side(), Direction::Credit);
+
+        let returns = Account::new(
+            AccountId(4),
+            "4100",
+            "Sales returns",
+            AccountType::Revenue,
+            None,
+            None,
+        )
+        .contra();
+        assert_eq!(returns.normal_side(), Direction::Debit);
+    }
+
+    #[test]
+    fn non_contra_account_uses_its_types_normal_side() {
+        let cash = Account::new(AccountId(1), "1000", "Cash", AccountType::Asset, None, None);
+        assert!(!cash.is_contra());
+        assert_eq!(cash.normal_side(), Direction::Debit);
     }
 
     #[test]
