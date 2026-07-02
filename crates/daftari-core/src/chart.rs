@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
+use serde::Deserialize;
 use thiserror::Error;
 
 use crate::account::{Account, AccountId, AccountType};
+use crate::currency::Currency;
 
 /// Errors produced when building or modifying a [`ChartOfAccounts`].
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -27,6 +29,9 @@ pub enum ChartError {
         /// The proposed parent.
         parent: AccountId,
     },
+    /// A chart fixture could not be parsed as JSON in the expected shape.
+    #[error("malformed chart fixture: {0}")]
+    MalformedFixture(String),
     /// An account's type differed from its parent's type. Rollups sum a subtree
     /// into the parent, which is only meaningful within one category.
     #[error("account type {child:?} does not match parent type {parent:?}")]
@@ -36,6 +41,45 @@ pub enum ChartError {
         /// The type of the referenced parent.
         parent: AccountType,
     },
+}
+
+/// Wire form of one account in a chart fixture. `type` is the lower-case category
+/// name; `contra` and `currency` are optional.
+#[derive(Deserialize)]
+struct AccountRepr {
+    id: u64,
+    code: String,
+    name: String,
+    #[serde(rename = "type")]
+    account_type: AccountTypeRepr,
+    #[serde(default)]
+    parent: Option<u64>,
+    #[serde(default)]
+    currency: Option<Currency>,
+    #[serde(default)]
+    contra: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AccountTypeRepr {
+    Asset,
+    Liability,
+    Equity,
+    Revenue,
+    Expense,
+}
+
+impl From<AccountTypeRepr> for AccountType {
+    fn from(repr: AccountTypeRepr) -> Self {
+        match repr {
+            AccountTypeRepr::Asset => AccountType::Asset,
+            AccountTypeRepr::Liability => AccountType::Liability,
+            AccountTypeRepr::Equity => AccountType::Equity,
+            AccountTypeRepr::Revenue => AccountType::Revenue,
+            AccountTypeRepr::Expense => AccountType::Expense,
+        }
+    }
 }
 
 /// The set of accounts a ledger posts against, indexed by id and by code.
@@ -170,6 +214,32 @@ impl ChartOfAccounts {
             stack.extend(self.children_of(id).iter().rev().map(|a| a.id()));
         }
         result
+    }
+
+    /// Builds a chart from a JSON fixture: an array of account objects with `id`,
+    /// `code`, `name`, `type`, and optional `parent`, `currency`, and `contra`
+    /// fields. Accounts are inserted in array order, so parents must precede their
+    /// children. Errors with [`ChartError::MalformedFixture`] on parse failure and
+    /// with the usual insertion errors on invariant violations.
+    pub fn from_json(json: &str) -> Result<Self, ChartError> {
+        let reprs: Vec<AccountRepr> =
+            serde_json::from_str(json).map_err(|e| ChartError::MalformedFixture(e.to_string()))?;
+        let mut chart = Self::new();
+        for repr in reprs {
+            let mut account = Account::new(
+                AccountId(repr.id),
+                repr.code,
+                repr.name,
+                repr.account_type.into(),
+                repr.parent.map(AccountId),
+                repr.currency,
+            );
+            if repr.contra {
+                account = account.contra();
+            }
+            chart.insert(account)?;
+        }
+        Ok(chart)
     }
 
     /// Returns the number of accounts in the chart.
@@ -356,6 +426,43 @@ mod tests {
             .map(|a| a.code())
             .collect();
         assert_eq!(codes, ["1100", "1110", "1200", "1210"]);
+    }
+
+    #[test]
+    fn from_json_loads_the_sample_fixture() {
+        let json = include_str!("../../../fixtures/chart.json");
+        let chart = ChartOfAccounts::from_json(json).unwrap();
+        assert_eq!(chart.len(), 8);
+        let cash = chart.get_by_code("1000").unwrap();
+        assert_eq!(cash.name(), "Cash and bank");
+        assert_eq!(cash.account_type(), AccountType::Asset);
+        let mpesa = chart.get_by_code("1010").unwrap();
+        assert_eq!(mpesa.parent(), Some(cash.id()));
+        assert_eq!(mpesa.currency().unwrap().code(), "KES");
+        let depreciation = chart.get_by_code("1510").unwrap();
+        assert!(depreciation.is_contra());
+    }
+
+    #[test]
+    fn from_json_rejects_malformed_fixtures() {
+        assert!(matches!(
+            ChartOfAccounts::from_json("not json"),
+            Err(ChartError::MalformedFixture(_))
+        ));
+        let bad_type = r#"[{"id":1,"code":"1000","name":"Cash","type":"treasure"}]"#;
+        assert!(matches!(
+            ChartOfAccounts::from_json(bad_type),
+            Err(ChartError::MalformedFixture(_))
+        ));
+    }
+
+    #[test]
+    fn from_json_surfaces_invariant_violations() {
+        let orphan = r#"[{"id":1,"code":"1000","name":"Cash","type":"asset","parent":9}]"#;
+        assert_eq!(
+            ChartOfAccounts::from_json(orphan).unwrap_err(),
+            ChartError::MissingParent(AccountId(9))
+        );
     }
 
     #[test]

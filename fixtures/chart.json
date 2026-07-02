@@ -1,0 +1,13 @@
+[
+  { "id": 1, "code": "1000", "name": "Cash and bank", "type": "asset" },
+  { "id": 2, "code": "1010", "name": "M-Pesa till", "type": "asset", "parent": 1,
+    "currency": { "code": "KES", "exponent": 2 } },
+  { "id": 3, "code": "1020", "name": "USD operating account", "type": "asset", "parent": 1,
+    "currency": { "code": "USD", "exponent": 2 } },
+  { "id": 4, "code": "1500", "name": "Equipment", "type": "asset" },
+  { "id": 5, "code": "1510", "name": "Accumulated depreciation", "type": "asset",
+    "parent": 4, "contra": true },
+  { "id": 6, "code": "2000", "name": "Accounts payable", "type": "liability" },
+  { "id": 7, "code": "3000", "name": "Owner equity", "type": "equity" },
+  { "id": 8, "code": "4000", "name": "Consulting revenue", "type": "revenue" }
+]
