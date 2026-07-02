@@ -312,6 +312,54 @@ mod tests {
         assert_eq!(entry.postings().len(), 11);
     }
 
+    fn usd() -> Currency {
+        Currency::new("USD", 2).unwrap()
+    }
+
+    #[test]
+    fn multi_currency_entry_balances_each_currency_independently() {
+        // An FX purchase: KES out, USD in, each currency balancing against its own
+        // clearing leg. Nothing nets KES against USD.
+        let entry = JournalEntry::builder(EntryId(4), june15(), "buy usd")
+            .credit(AccountId(2), Money::new(1_300_000, kes()))
+            .debit(AccountId(19), Money::new(1_300_000, kes()))
+            .debit(AccountId(3), Money::new(1_000_000, usd()))
+            .credit(AccountId(19), Money::new(1_000_000, usd()))
+            .build()
+            .unwrap();
+        assert_eq!(entry.postings().len(), 4);
+    }
+
+    #[test]
+    fn one_unbalanced_currency_rejects_the_whole_entry() {
+        let err = JournalEntry::builder(EntryId(4), june15(), "usd side off")
+            .credit(AccountId(2), Money::new(1_300_000, kes()))
+            .debit(AccountId(19), Money::new(1_300_000, kes()))
+            .debit(AccountId(3), Money::new(1_000_000, usd()))
+            .credit(AccountId(19), Money::new(999_999, usd()))
+            .build()
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EntryError::Unbalanced {
+                currency: usd(),
+                debits: 1_000_000,
+                credits: 999_999,
+            }
+        );
+    }
+
+    #[test]
+    fn equal_minor_units_in_different_currencies_do_not_balance_each_other() {
+        // 100 KES minor units debit vs 100 USD minor units credit: both currencies
+        // are one-sided, so the entry must fail.
+        let result = JournalEntry::builder(EntryId(4), june15(), "cross-currency net")
+            .debit(AccountId(1), Money::new(100, kes()))
+            .credit(AccountId(3), Money::new(100, usd()))
+            .build();
+        assert!(matches!(result, Err(EntryError::Unbalanced { .. })));
+    }
+
     #[test]
     fn entry_with_no_postings_is_rejected() {
         let err = JournalEntry::builder(EntryId(1), june15(), "empty")
