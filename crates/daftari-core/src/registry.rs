@@ -1,6 +1,27 @@
 use std::collections::BTreeMap;
 
+use thiserror::Error;
+
 use crate::currency::Currency;
+
+/// Errors produced when modifying a [`CurrencyRegistry`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum RegistryError {
+    /// A code was registered a second time with a different exponent. The registry
+    /// refuses the change: silently altering an exponent would re-scale every amount
+    /// already recorded in that currency.
+    #[error(
+        "currency {code} already registered with exponent {existing}, refusing exponent {proposed}"
+    )]
+    ConflictingExponent {
+        /// The contested three-letter code.
+        code: String,
+        /// The exponent already on record.
+        existing: u8,
+        /// The exponent the caller attempted to register.
+        proposed: u8,
+    },
+}
 
 /// A lookup table of known currencies keyed by their three-letter code.
 ///
@@ -38,6 +59,24 @@ impl CurrencyRegistry {
             return None;
         }
         self.by_code.get(&[bytes[0], bytes[1], bytes[2]]).copied()
+    }
+
+    /// Registers a currency. Registering the identical definition again is a no-op;
+    /// registering an existing code with a different exponent errors with
+    /// [`RegistryError::ConflictingExponent`] and leaves the registry unchanged.
+    pub fn register(&mut self, currency: Currency) -> Result<(), RegistryError> {
+        if let Some(existing) = self.by_code.get(&key(&currency)) {
+            if existing.exponent() != currency.exponent() {
+                return Err(RegistryError::ConflictingExponent {
+                    code: currency.code().to_owned(),
+                    existing: existing.exponent(),
+                    proposed: currency.exponent(),
+                });
+            }
+            return Ok(());
+        }
+        self.by_code.insert(key(&currency), currency);
+        Ok(())
     }
 
     /// Returns the number of registered currencies.
@@ -78,6 +117,39 @@ mod tests {
         assert_eq!(registry.get("kes"), None);
         assert_eq!(registry.get(""), None);
         assert_eq!(registry.get("KESH"), None);
+    }
+
+    #[test]
+    fn register_adds_a_new_currency() {
+        let mut registry = CurrencyRegistry::empty();
+        let tzs = Currency::new("TZS", 2).unwrap();
+        registry.register(tzs).unwrap();
+        assert_eq!(registry.get("TZS"), Some(tzs));
+    }
+
+    #[test]
+    fn register_same_definition_twice_is_a_no_op() {
+        let mut registry = CurrencyRegistry::with_defaults();
+        let before = registry.len();
+        registry.register(Currency::new("KES", 2).unwrap()).unwrap();
+        assert_eq!(registry.len(), before);
+    }
+
+    #[test]
+    fn register_conflicting_exponent_errors_and_preserves_existing() {
+        let mut registry = CurrencyRegistry::with_defaults();
+        let err = registry
+            .register(Currency::new("JPY", 2).unwrap())
+            .unwrap_err();
+        assert_eq!(
+            err,
+            RegistryError::ConflictingExponent {
+                code: "JPY".to_owned(),
+                existing: 0,
+                proposed: 2,
+            }
+        );
+        assert_eq!(registry.get("JPY").unwrap().exponent(), 0);
     }
 
     #[test]
