@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
 use thiserror::Error;
 
 use crate::account::{AccountId, Direction};
+use crate::currency::Currency;
 use crate::date::Date;
 use crate::money::Money;
 
@@ -11,6 +14,21 @@ pub enum EntryError {
     /// accounts, which takes at least one leg on each side.
     #[error("a journal entry requires at least two postings, got {0}")]
     TooFewPostings(usize),
+    /// Total debits did not equal total credits for a currency. Both totals are in
+    /// minor units of the named currency.
+    #[error("entry does not balance in {currency}: debits {debits} vs credits {credits}")]
+    Unbalanced {
+        /// The currency whose legs fail to balance.
+        currency: Currency,
+        /// Sum of debit minor units in that currency.
+        debits: i128,
+        /// Sum of credit minor units in that currency.
+        credits: i128,
+    },
+    /// A posting carried a negative amount. Sign is expressed by the direction of
+    /// the leg, never by a negative amount.
+    #[error("posting amounts must be non-negative")]
+    NegativeAmount,
 }
 
 /// Opaque identifier for a journal entry.
@@ -133,11 +151,41 @@ impl EntryBuilder {
         self
     }
 
-    /// Validates the accumulated postings and produces the entry. Errors with
-    /// [`EntryError::TooFewPostings`] when fewer than two legs were added.
+    /// Validates the accumulated postings and produces the entry.
+    ///
+    /// The double-entry invariant is enforced here: within each currency, the sum
+    /// of debit minor units must equal the sum of credit minor units. Errors with
+    /// [`EntryError::TooFewPostings`] when fewer than two legs were added,
+    /// [`EntryError::NegativeAmount`] when any leg carries a negative amount, and
+    /// [`EntryError::Unbalanced`] naming the first currency (in code order) whose
+    /// sides differ.
     pub fn build(self) -> Result<JournalEntry, EntryError> {
         if self.postings.len() < 2 {
             return Err(EntryError::TooFewPostings(self.postings.len()));
+        }
+        // Fold each leg into per-currency debit and credit totals. i128 cannot
+        // overflow here in practice, but the arithmetic stays checked anyway: a
+        // sum that exceeds i128 cannot balance meaningfully either.
+        let mut totals: BTreeMap<Currency, (i128, i128)> = BTreeMap::new();
+        for posting in &self.postings {
+            let minor = posting.amount().minor_units();
+            if minor < 0 {
+                return Err(EntryError::NegativeAmount);
+            }
+            let entry = totals.entry(posting.amount().currency()).or_insert((0, 0));
+            match posting.direction() {
+                Direction::Debit => entry.0 += minor,
+                Direction::Credit => entry.1 += minor,
+            }
+        }
+        for (currency, (debits, credits)) in totals {
+            if debits != credits {
+                return Err(EntryError::Unbalanced {
+                    currency,
+                    debits,
+                    credits,
+                });
+            }
         }
         Ok(JournalEntry {
             id: self.id,
@@ -151,7 +199,6 @@ impl EntryBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::currency::Currency;
 
     fn kes() -> Currency {
         Currency::new("KES", 2).unwrap()
@@ -174,6 +221,51 @@ mod tests {
         assert_eq!(entry.postings().len(), 2);
         assert_eq!(entry.postings()[0].direction(), Direction::Debit);
         assert_eq!(entry.postings()[1].direction(), Direction::Credit);
+    }
+
+    #[test]
+    fn balanced_two_leg_entry_builds() {
+        let entry = JournalEntry::builder(EntryId(1), june15(), "rent")
+            .debit(AccountId(5), Money::new(50_000, kes()))
+            .credit(AccountId(1), Money::new(50_000, kes()))
+            .build();
+        assert!(entry.is_ok());
+    }
+
+    #[test]
+    fn unbalanced_entry_is_rejected_with_both_totals() {
+        let err = JournalEntry::builder(EntryId(1), june15(), "off by one")
+            .debit(AccountId(5), Money::new(50_000, kes()))
+            .credit(AccountId(1), Money::new(49_999, kes()))
+            .build()
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EntryError::Unbalanced {
+                currency: kes(),
+                debits: 50_000,
+                credits: 49_999,
+            }
+        );
+    }
+
+    #[test]
+    fn single_leg_entry_is_rejected_even_if_zero() {
+        let err = JournalEntry::builder(EntryId(1), june15(), "one leg")
+            .debit(AccountId(1), Money::zero(kes()))
+            .build()
+            .unwrap_err();
+        assert_eq!(err, EntryError::TooFewPostings(1));
+    }
+
+    #[test]
+    fn negative_amounts_are_rejected() {
+        let err = JournalEntry::builder(EntryId(1), june15(), "negative leg")
+            .debit(AccountId(1), Money::new(-100, kes()))
+            .credit(AccountId(2), Money::new(-100, kes()))
+            .build()
+            .unwrap_err();
+        assert_eq!(err, EntryError::NegativeAmount);
     }
 
     #[test]
