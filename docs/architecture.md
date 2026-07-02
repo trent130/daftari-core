@@ -31,3 +31,31 @@ Invariants:
 `round_div(numer, denom, mode)` is the single integer-division-with-rounding
 primitive; every rounded operation in the workspace routes through it so rounding
 behaviour is defined in exactly one place.
+
+## FX conversion
+
+Exchange rates are exact rationals (`Rate { num, den }`), normalised at
+construction: reduced to lowest terms, sign on the numerator, denominator always
+positive. Equality compares mathematical value, so `50/100 == 1/2`.
+
+`convert(amount, rate, target, mode)` performs one exact rational multiplication
+and one rounded division. The rate is quoted in major units; the minor-unit
+exponent difference between source and target is folded into the fraction before
+the single division, so exponent scaling never introduces a second rounding step.
+
+`RateTable` resolves pairs in a fixed order: identity (`from == to` is `1/1`
+without an entry), then the direct entry, then the inverse of the reverse entry.
+`convert_via` adds a pivot fallback: when no pair rate resolves, the two leg rates
+are composed exactly (`Rate::compose`) and the result is rounded once.
+
+Two properties worth stating explicitly because they are easy to assume wrongly:
+
+- **Round trips are lossy.** Converting out and back rounds twice; the drift is
+  bounded by half a target minor unit (expressed in source minor units) plus half
+  a source minor unit. For steep rates (KES→USD at 1/130) that bound is tens of
+  source minor units, not one. `tests/fx_round_trip.rs` derives and asserts the
+  bound rather than pretending the error is always ≤ 1.
+- **Multi-hop is not associative with direct quotes.** A pivoted conversion uses
+  the exact product of the leg rates, which is a genuinely different rate from an
+  independently quoted direct pair. Pivoted and direct results agree only when the
+  quotes themselves are consistent. Where both exist, the direct pair always wins.
