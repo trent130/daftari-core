@@ -18,9 +18,11 @@
 mod currency;
 mod error;
 mod money;
+mod registry;
 mod rounding;
 
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
 pub use error::MoneyError;
 pub use money::Money;
+pub use registry::CurrencyRegistry;
 pub use rounding::{round_div, Rounding};
