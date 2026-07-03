@@ -121,3 +121,31 @@ deserialization routes through a shadow struct that re-runs the full builder
 validation. A hand-edited or corrupted fixture cannot introduce an unbalanced
 entry; `fixtures/journal.json` demonstrates the wire shape, including a
 cheque whose debit leg clears after the entry date.
+
+## Balances
+
+Balances are never stored; they are folds over the event log. Three layers,
+each with one job:
+
+1. **Raw balance** — Σ debits − Σ credits in minor units, per account and
+   currency. No sign convention: debit-heavy is positive whatever the account's
+   type. This is the layer arithmetic identities are stated in.
+2. **Normal balance** — the raw balance signed by the account's normal side
+   (contra accounts included, via `Account::normal_side`): an account carrying
+   value on its natural side reads positive. Assets with net debits and
+   liabilities with net credits are both positive.
+3. **Typed balance** — `balance()` produces a `Money`. Fixed-currency accounts
+   denominate their zero even with no postings; multi-currency accounts resolve
+   a single posted currency, and error on several (`MultiCurrency`) or none
+   (`NoCurrency`) rather than invent a denomination.
+
+Subtree rollups (`subtree_balances`) sum **raw** balances over the root and its
+descendants, applying the root's sign once at the end. That choice is what
+makes contra children net rather than inflate: equipment 10,000 debit with
+accumulated depreciation 3,000 credit rolls up to 7,000 (net book value), where
+summing each account's own normal balance would give 13,000. A parent that is
+both posted directly and has children contributes its own postings exactly once.
+
+The whole-ledger identity — Σ raw balances over all accounts is zero in every
+currency — is checkable at any time via `is_zero_sum`; it holds by construction
+because every committed entry adds equal debits and credits per currency.
