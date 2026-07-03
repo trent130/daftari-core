@@ -11,6 +11,7 @@ mod event;
 mod ids;
 mod ledger;
 mod log;
+mod temporal;
 
 pub use balance::BalanceError;
 pub use clock::{Clock, FixedClock, VirtualClock};
