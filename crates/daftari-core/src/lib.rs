@@ -31,7 +31,7 @@ mod timestamp;
 pub use account::{Account, AccountId, AccountType, Direction};
 pub use chart::{ChartError, ChartOfAccounts};
 pub use currency::{Currency, CurrencyError, MAX_EXPONENT};
-pub use date::{Date, DateError};
+pub use date::{Date, DateError, DateRange, InvertedRange};
 pub use error::MoneyError;
 pub use fx::{convert, FxError, RateTable};
 pub use journal::{entries_from_json, EntryBuilder, EntryError, EntryId, JournalEntry, Posting};

@@ -140,6 +140,59 @@ impl<'de> Deserialize<'de> for Date {
     }
 }
 
+/// Error produced when constructing an inverted [`DateRange`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("inverted date range: {from} is after {to}")]
+pub struct InvertedRange {
+    /// The start the caller supplied.
+    pub from: Date,
+    /// The end the caller supplied.
+    pub to: Date,
+}
+
+/// An inclusive range of civil dates: `from..=to`, with `from <= to` guaranteed
+/// at construction.
+///
+/// Both ends are inclusive, matching the ledger's single boundary rule (an as-of
+/// query at `date` includes postings dated exactly `date`). A one-day range has
+/// `from == to` and contains exactly that day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DateRange {
+    from: Date,
+    to: Date,
+}
+
+impl DateRange {
+    /// Builds the range `from..=to`, rejecting `from > to` with
+    /// [`InvertedRange`]. `from == to` is a valid one-day range.
+    pub fn new(from: Date, to: Date) -> Result<Self, InvertedRange> {
+        if from > to {
+            return Err(InvertedRange { from, to });
+        }
+        Ok(Self { from, to })
+    }
+
+    /// Returns the inclusive start of the range.
+    pub fn from(&self) -> Date {
+        self.from
+    }
+
+    /// Returns the inclusive end of the range.
+    pub fn to(&self) -> Date {
+        self.to
+    }
+
+    /// Returns true when `date` lies within the range, both ends included.
+    pub fn contains(&self, date: Date) -> bool {
+        self.from <= date && date <= self.to
+    }
+
+    /// Returns the number of civil days the range spans; a one-day range spans 1.
+    pub fn span_days(&self) -> i64 {
+        self.from.days_between(&self.to) + 1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +272,63 @@ mod tests {
         assert_eq!(json, r#""2024-06-15""#);
         assert_eq!(serde_json::from_str::<Date>(&json).unwrap(), date);
         assert!(serde_json::from_str::<Date>(r#""2024-13-01""#).is_err());
+    }
+
+    #[test]
+    fn a_range_contains_both_of_its_ends() {
+        let range = DateRange::new(
+            Date::new(2024, 6, 10).unwrap(),
+            Date::new(2024, 6, 20).unwrap(),
+        )
+        .unwrap();
+        assert!(range.contains(Date::new(2024, 6, 10).unwrap()));
+        assert!(range.contains(Date::new(2024, 6, 15).unwrap()));
+        assert!(range.contains(Date::new(2024, 6, 20).unwrap()));
+        assert!(!range.contains(Date::new(2024, 6, 9).unwrap()));
+        assert!(!range.contains(Date::new(2024, 6, 21).unwrap()));
+    }
+
+    #[test]
+    fn a_one_day_range_is_valid_and_spans_one_day() {
+        let day = Date::new(2024, 2, 29).unwrap();
+        let range = DateRange::new(day, day).unwrap();
+        assert!(range.contains(day));
+        assert_eq!(range.span_days(), 1);
+    }
+
+    #[test]
+    fn an_inverted_range_is_rejected_with_both_ends_reported() {
+        let from = Date::new(2024, 7, 1).unwrap();
+        let to = Date::new(2024, 6, 30).unwrap();
+        let err = DateRange::new(from, to).unwrap_err();
+        assert_eq!(err, InvertedRange { from, to });
+        assert_eq!(
+            err.to_string(),
+            "inverted date range: 2024-07-01 is after 2024-06-30"
+        );
+    }
+
+    #[test]
+    fn span_crosses_month_year_and_leap_boundaries_correctly() {
+        // 2024 is a leap year: Feb 28 -> Mar 1 spans 3 civil days (28, 29, 1).
+        let leap = DateRange::new(
+            Date::new(2024, 2, 28).unwrap(),
+            Date::new(2024, 3, 1).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(leap.span_days(), 3);
+        // 2023 is not: the same endpoints span 2 days.
+        let common = DateRange::new(
+            Date::new(2023, 2, 28).unwrap(),
+            Date::new(2023, 3, 1).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(common.span_days(), 2);
+        let year_end = DateRange::new(
+            Date::new(2024, 12, 31).unwrap(),
+            Date::new(2025, 1, 1).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(year_end.span_days(), 2);
     }
 }
