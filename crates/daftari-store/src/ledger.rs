@@ -1,6 +1,8 @@
 use thiserror::Error;
 
-use daftari_core::{ChartOfAccounts, EntryBuilder, EntryError, JournalEntry};
+use daftari_core::{
+    AccountId, ChartOfAccounts, Date, Direction, EntryError, EntryId, JournalEntry, Money,
+};
 
 use crate::clock::Clock;
 use crate::event::Event;
@@ -13,6 +15,61 @@ pub enum LedgerError {
     /// The entry failed validation; nothing was appended.
     #[error(transparent)]
     Entry(#[from] EntryError),
+}
+
+/// An entry under construction against a [`Ledger`]: legs accumulate here and the
+/// ledger assigns the id at post time.
+#[derive(Debug)]
+pub struct Draft {
+    value_date: Date,
+    narration: String,
+    legs: Vec<DraftLeg>,
+}
+
+#[derive(Debug)]
+struct DraftLeg {
+    account: AccountId,
+    direction: Direction,
+    amount: Money,
+    value_date: Option<Date>,
+}
+
+impl Draft {
+    /// Adds a debit leg dated with the entry's value date.
+    pub fn debit(self, account: AccountId, amount: Money) -> Self {
+        self.leg(account, Direction::Debit, amount, None)
+    }
+
+    /// Adds a credit leg dated with the entry's value date.
+    pub fn credit(self, account: AccountId, amount: Money) -> Self {
+        self.leg(account, Direction::Credit, amount, None)
+    }
+
+    /// Adds a debit leg effective on `value_date` instead of the entry's date.
+    pub fn debit_on(self, account: AccountId, amount: Money, value_date: Date) -> Self {
+        self.leg(account, Direction::Debit, amount, Some(value_date))
+    }
+
+    /// Adds a credit leg effective on `value_date` instead of the entry's date.
+    pub fn credit_on(self, account: AccountId, amount: Money, value_date: Date) -> Self {
+        self.leg(account, Direction::Credit, amount, Some(value_date))
+    }
+
+    fn leg(
+        mut self,
+        account: AccountId,
+        direction: Direction,
+        amount: Money,
+        value_date: Option<Date>,
+    ) -> Self {
+        self.legs.push(DraftLeg {
+            account,
+            direction,
+            amount,
+            value_date,
+        });
+        self
+    }
 }
 
 /// The write-side facade: a chart of accounts, an append-only event log, and the
@@ -38,17 +95,39 @@ impl<C: Clock> Ledger<C> {
         }
     }
 
-    /// Validates the entry under construction and, on success, appends an
-    /// [`Event::EntryPosted`] to the log. On any validation error the log is
-    /// untouched.
-    pub fn post(&mut self, builder: EntryBuilder) -> Result<(), LedgerError> {
-        let entry = builder.build_against(&self.chart)?;
-        self.append_entry(entry);
-        Ok(())
+    /// Starts a draft entry dated `value_date`. The ledger assigns the entry id
+    /// itself when the draft is posted, keeping id assignment inside one
+    /// deterministic lineage.
+    pub fn draft(&self, value_date: Date, narration: impl Into<String>) -> Draft {
+        Draft {
+            value_date,
+            narration: narration.into(),
+            legs: Vec::new(),
+        }
     }
 
-    fn append_entry(&mut self, entry: JournalEntry) {
+    /// Validates `draft` and, on success, assigns the next [`EntryId`], appends an
+    /// [`Event::EntryPosted`], and returns the assigned id. On any validation
+    /// error — including an unknown account or a currency-policy violation — the
+    /// log and the id sequence are untouched.
+    pub fn post(&mut self, draft: Draft) -> Result<EntryId, LedgerError> {
+        // Build against the id the generator will hand out next: full validation
+        // must succeed before the generator advances, so a rejected draft never
+        // burns an id.
+        let mut builder = JournalEntry::builder(self.ids.peek(), draft.value_date, draft.narration);
+        for leg in draft.legs {
+            builder = match (leg.direction, leg.value_date) {
+                (Direction::Debit, Some(date)) => builder.debit_on(leg.account, leg.amount, date),
+                (Direction::Debit, None) => builder.debit(leg.account, leg.amount),
+                (Direction::Credit, Some(date)) => builder.credit_on(leg.account, leg.amount, date),
+                (Direction::Credit, None) => builder.credit(leg.account, leg.amount),
+            };
+        }
+        let entry = builder.build_against(&self.chart)?;
+        let id = self.ids.next_entry_id();
+        debug_assert_eq!(id, entry.id());
         self.log.append(Event::EntryPosted(entry), &self.clock);
+        Ok(id)
     }
 
     /// Returns the chart of accounts.
@@ -72,7 +151,7 @@ impl<C: Clock> Ledger<C> {
 mod tests {
     use super::*;
     use crate::clock::VirtualClock;
-    use daftari_core::{Currency, Date, Money, Timestamp};
+    use daftari_core::{Currency, Timestamp};
 
     fn kes() -> Currency {
         Currency::new("KES", 2).unwrap()
@@ -84,33 +163,32 @@ mod tests {
         Ledger::new(chart, VirtualClock::new(Timestamp(0)), IdGenerator::new(1))
     }
 
-    fn builder(ledger: &Ledger<VirtualClock>, narration: &str) -> EntryBuilder {
-        JournalEntry::builder(
-            ledger.ids().peek(),
-            Date::new(2024, 6, 15).unwrap(),
-            narration,
-        )
+    fn june15() -> Date {
+        Date::new(2024, 6, 15).unwrap()
     }
 
     #[test]
-    fn posting_a_valid_entry_appends_one_event() {
+    fn posting_a_valid_entry_appends_one_event_and_returns_its_id() {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
-        let entry = builder(&ledger, "fee")
+        let draft = ledger
+            .draft(june15(), "fee")
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
-        ledger.post(entry).unwrap();
+        let id = ledger.post(draft).unwrap();
+        assert_eq!(id, EntryId(1));
         assert_eq!(ledger.log().len(), 1);
         assert_eq!(ledger.log().head_seq(), Some(0));
     }
 
     #[test]
-    fn a_rejected_entry_leaves_the_log_untouched() {
+    fn a_rejected_entry_leaves_log_and_id_sequence_untouched() {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
-        let unbalanced = builder(&ledger, "off")
+        let unbalanced = ledger
+            .draft(june15(), "off")
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(99, kes()));
         let err = ledger.post(unbalanced).unwrap_err();
@@ -119,21 +197,61 @@ mod tests {
             LedgerError::Entry(EntryError::Unbalanced { .. })
         ));
         assert!(ledger.log().is_empty());
+        // The next successful post still gets the first id from the seed.
+        let ok = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        assert_eq!(ledger.post(ok).unwrap(), EntryId(1));
     }
 
     #[test]
-    fn sequence_numbers_advance_across_posts() {
+    fn posting_to_an_unknown_account_is_rejected_at_the_ledger() {
+        let mut ledger = ledger();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let ghost = ledger
+            .draft(june15(), "ghost")
+            .debit(AccountId(999), Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let err = ledger.post(ghost).unwrap_err();
+        assert_eq!(
+            err,
+            LedgerError::Entry(EntryError::UnknownAccount(AccountId(999)))
+        );
+        assert!(ledger.log().is_empty());
+    }
+
+    #[test]
+    fn ids_and_sequence_numbers_advance_together_across_posts() {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let mut ids = Vec::new();
         for _ in 0..3 {
-            let entry = builder(&ledger, "fee")
+            let draft = ledger
+                .draft(june15(), "fee")
                 .debit(till, Money::new(100, kes()))
                 .credit(revenue, Money::new(100, kes()));
-            ledger.post(entry).unwrap();
+            ids.push(ledger.post(draft).unwrap());
         }
-        assert_eq!(ledger.log().head_seq(), Some(2));
+        assert_eq!(ids, [EntryId(1), EntryId(2), EntryId(3)]);
         let seqs: Vec<u64> = ledger.log().iter().map(|s| s.seq).collect();
         assert_eq!(seqs, [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_draft_leg_can_carry_its_own_value_date() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let cleared = Date::new(2024, 6, 17).unwrap();
+        let draft = ledger
+            .draft(june15(), "cheque")
+            .debit_on(till, Money::new(100, kes()), cleared)
+            .credit(revenue, Money::new(100, kes()));
+        ledger.post(draft).unwrap();
+        let Event::EntryPosted(entry) = &ledger.log().iter().next().unwrap().event;
+        assert_eq!(entry.postings()[0].value_date(), cleared);
+        assert_eq!(entry.postings()[1].value_date(), june15());
     }
 }
