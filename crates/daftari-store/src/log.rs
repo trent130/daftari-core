@@ -113,13 +113,14 @@ mod tests {
 
     fn entry(id: u64) -> Event {
         let kes = Currency::new("KES", 2).unwrap();
-        Event::EntryPosted(
-            JournalEntry::builder(EntryId(id), Date::new(2024, 6, 15).unwrap(), "test")
+        Event::EntryPosted {
+            entry: JournalEntry::builder(EntryId(id), Date::new(2024, 6, 15).unwrap(), "test")
                 .debit(AccountId(1), Money::new(100, kes))
                 .credit(AccountId(8), Money::new(100, kes))
                 .build()
                 .unwrap(),
-        )
+            idempotency_key: None,
+        }
     }
 
     #[test]

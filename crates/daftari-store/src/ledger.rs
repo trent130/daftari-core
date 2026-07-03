@@ -6,6 +6,7 @@ use daftari_core::{
 
 use crate::clock::Clock;
 use crate::event::Event;
+use crate::idempotency::IdempotencyKey;
 use crate::ids::IdGenerator;
 use crate::log::EventLog;
 
@@ -111,6 +112,24 @@ impl<C: Clock> Ledger<C> {
     /// error — including an unknown account or a currency-policy violation — the
     /// log and the id sequence are untouched.
     pub fn post(&mut self, draft: Draft) -> Result<EntryId, LedgerError> {
+        self.commit(draft, None)
+    }
+
+    /// Like [`Ledger::post`], with a client-supplied [`IdempotencyKey`] recorded
+    /// alongside the committed entry.
+    pub fn post_with_key(
+        &mut self,
+        draft: Draft,
+        key: IdempotencyKey,
+    ) -> Result<EntryId, LedgerError> {
+        self.commit(draft, Some(key))
+    }
+
+    fn commit(
+        &mut self,
+        draft: Draft,
+        key: Option<IdempotencyKey>,
+    ) -> Result<EntryId, LedgerError> {
         // Build against the id the generator will hand out next: full validation
         // must succeed before the generator advances, so a rejected draft never
         // burns an id.
@@ -126,7 +145,13 @@ impl<C: Clock> Ledger<C> {
         let entry = builder.build_against(&self.chart)?;
         let id = self.ids.next_entry_id();
         debug_assert_eq!(id, entry.id());
-        self.log.append(Event::EntryPosted(entry), &self.clock);
+        self.log.append(
+            Event::EntryPosted {
+                entry,
+                idempotency_key: key,
+            },
+            &self.clock,
+        );
         Ok(id)
     }
 
@@ -138,7 +163,7 @@ impl<C: Clock> Ledger<C> {
             .log
             .iter()
             .flat_map(|sequenced| {
-                let Event::EntryPosted(entry) = &sequenced.event;
+                let Event::EntryPosted { entry, .. } = &sequenced.event;
                 entry
                     .postings()
                     .iter()
@@ -312,6 +337,41 @@ mod tests {
     }
 
     #[test]
+    fn posting_with_a_key_records_it_on_the_event() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let id = ledger
+            .post_with_key(draft, IdempotencyKey::new("mpesa-abc"))
+            .unwrap();
+        assert_eq!(id, EntryId(1));
+        let Event::EntryPosted {
+            idempotency_key, ..
+        } = &ledger.log().iter().next().unwrap().event;
+        assert_eq!(idempotency_key, &Some(IdempotencyKey::new("mpesa-abc")));
+    }
+
+    #[test]
+    fn posting_without_a_key_records_none() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        ledger.post(draft).unwrap();
+        let Event::EntryPosted {
+            idempotency_key, ..
+        } = &ledger.log().iter().next().unwrap().event;
+        assert_eq!(idempotency_key, &None);
+    }
+
+    #[test]
     fn a_draft_leg_can_carry_its_own_value_date() {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
@@ -322,7 +382,7 @@ mod tests {
             .debit_on(till, Money::new(100, kes()), cleared)
             .credit(revenue, Money::new(100, kes()));
         ledger.post(draft).unwrap();
-        let Event::EntryPosted(entry) = &ledger.log().iter().next().unwrap().event;
+        let Event::EntryPosted { entry, .. } = &ledger.log().iter().next().unwrap().event;
         assert_eq!(entry.postings()[0].value_date(), cleared);
         assert_eq!(entry.postings()[1].value_date(), june15());
     }

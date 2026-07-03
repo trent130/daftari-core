@@ -37,7 +37,7 @@ impl<C: Clock> Ledger<C> {
     pub fn raw_balances(&self, account: AccountId) -> BTreeMap<Currency, i128> {
         let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
         for sequenced in self.log().iter() {
-            let Event::EntryPosted(entry) = &sequenced.event;
+            let Event::EntryPosted { entry, .. } = &sequenced.event;
             for posting in entry.postings() {
                 if posting.account() != account {
                     continue;

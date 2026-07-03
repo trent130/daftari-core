@@ -26,7 +26,7 @@ impl<C: Clock> Ledger<C> {
     pub fn raw_balances_as_of(&self, account: AccountId, date: Date) -> BTreeMap<Currency, i128> {
         let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
         for sequenced in self.log().iter() {
-            let Event::EntryPosted(entry) = &sequenced.event;
+            let Event::EntryPosted { entry, .. } = &sequenced.event;
             for posting in entry.postings() {
                 if posting.account() != account || posting.value_date() > date {
                     continue;
@@ -104,7 +104,7 @@ impl<C: Clock> Ledger<C> {
         };
         let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
         for sequenced in self.log().iter() {
-            let Event::EntryPosted(entry) = &sequenced.event;
+            let Event::EntryPosted { entry, .. } = &sequenced.event;
             for posting in entry.postings() {
                 if posting.account() != account || !window.contains(posting.value_date()) {
                     continue;

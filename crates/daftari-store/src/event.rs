@@ -2,12 +2,21 @@ use serde::{Deserialize, Serialize};
 
 use daftari_core::{JournalEntry, Timestamp};
 
+use crate::idempotency::IdempotencyKey;
+
 /// Something that happened to the ledger. The log records only events; all other
 /// state is derived by folding them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
-    /// A validated journal entry was committed.
-    EntryPosted(JournalEntry),
+    /// A validated journal entry was committed. The idempotency key, when the
+    /// caller supplied one, is recorded here so the log alone is enough to
+    /// re-derive the deduplication index.
+    EntryPosted {
+        /// The committed entry.
+        entry: JournalEntry,
+        /// The caller's idempotency key, if any.
+        idempotency_key: Option<IdempotencyKey>,
+    },
 }
 
 /// An event with its position in the log.
@@ -56,13 +65,19 @@ mod tests {
         let earlier = Sequenced {
             seq: 1,
             timestamp: Timestamp(50),
-            event: Event::EntryPosted(entry(1)),
+            event: Event::EntryPosted {
+                entry: entry(1),
+                idempotency_key: None,
+            },
         };
         // A later seq with a smaller timestamp still orders later: seq wins.
         let later = Sequenced {
             seq: 2,
             timestamp: Timestamp(10),
-            event: Event::EntryPosted(entry(2)),
+            event: Event::EntryPosted {
+                entry: entry(2),
+                idempotency_key: None,
+            },
         };
         assert!(earlier < later);
     }
@@ -72,7 +87,10 @@ mod tests {
         let original = Sequenced {
             seq: 3,
             timestamp: Timestamp(3),
-            event: Event::EntryPosted(entry(9)),
+            event: Event::EntryPosted {
+                entry: entry(9),
+                idempotency_key: None,
+            },
         };
         let json = serde_json::to_string(&original).unwrap();
         let back: Sequenced = serde_json::from_str(&json).unwrap();
