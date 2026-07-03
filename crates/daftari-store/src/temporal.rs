@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use daftari_core::{AccountId, Currency, Date, Direction};
+use daftari_core::{AccountId, Currency, Date, DateRange, Direction};
 
 use crate::balance::BalanceError;
 use crate::clock::Clock;
@@ -83,13 +83,16 @@ impl<C: Clock> Ledger<C> {
     /// Movement of `account` over the window `from..=to`: the normal-signed sum of
     /// postings with `from <= value_date <= to`, per currency. Both ends are
     /// inclusive, consistent with the as-of rule (`as_of(to) − as_of(day before
-    /// from)`). A window covering no postings yields an empty map.
+    /// from)`). A window covering no postings yields an empty map; an inverted
+    /// window (`from > to`) errors with [`BalanceError::InvertedRange`] rather
+    /// than silently reading as empty.
     pub fn balance_between(
         &self,
         account: AccountId,
         from: Date,
         to: Date,
     ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
+        let window = DateRange::new(from, to)?;
         let normal_side = self
             .chart()
             .get(account)
@@ -103,10 +106,7 @@ impl<C: Clock> Ledger<C> {
         for sequenced in self.log().iter() {
             let Event::EntryPosted(entry) = &sequenced.event;
             for posting in entry.postings() {
-                if posting.account() != account
-                    || posting.value_date() < from
-                    || posting.value_date() > to
-                {
+                if posting.account() != account || !window.contains(posting.value_date()) {
                     continue;
                 }
                 let raw = match posting.direction() {
@@ -434,6 +434,37 @@ mod tests {
                 backward.raw_balances_as_of(till, boundary),
             );
         }
+    }
+
+    #[test]
+    fn an_equal_ends_window_is_a_valid_one_day_movement() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 14), 100);
+        post_fee(&mut ledger, d(6, 15), 250);
+        post_fee(&mut ledger, d(6, 16), 400);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        assert_eq!(
+            ledger
+                .balance_between(till, d(6, 15), d(6, 15))
+                .unwrap()
+                .get(&kes()),
+            Some(&250)
+        );
+    }
+
+    #[test]
+    fn an_inverted_window_errors_instead_of_reading_empty() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 15), 250);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let err = ledger
+            .balance_between(till, d(6, 20), d(6, 10))
+            .unwrap_err();
+        assert!(matches!(err, BalanceError::InvertedRange(_)));
+        assert_eq!(
+            err.to_string(),
+            "inverted date range: 2024-06-20 is after 2024-06-10"
+        );
     }
 
     #[test]

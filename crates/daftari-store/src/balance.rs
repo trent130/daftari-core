@@ -22,6 +22,9 @@ pub enum BalanceError {
     /// postings, so no denomination can be inferred for the zero.
     #[error("account {0:?} has no postings and no fixed currency")]
     NoCurrency(AccountId),
+    /// A windowed query was given `from > to`.
+    #[error(transparent)]
+    InvertedRange(#[from] daftari_core::InvertedRange),
 }
 
 impl<C: Clock> Ledger<C> {
