@@ -444,6 +444,79 @@ mod tests {
     }
 
     #[test]
+    fn a_posted_parent_with_children_is_counted_exactly_once() {
+        let mut ledger = ledger();
+        let cash = ledger.chart().get_by_code("1000").unwrap().id();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        // Post directly to the parent AND to a child.
+        let to_parent = ledger
+            .draft(june15(), "cash directly")
+            .debit(cash, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(to_parent).unwrap();
+        let to_child = ledger
+            .draft(june15(), "till")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(to_child).unwrap();
+        // Parent's own postings once + child's postings once: 1,500, not 2,500
+        // (parent double-added) and not 2,000 (child counted at two levels).
+        assert_eq!(
+            ledger.subtree_balances(cash).unwrap().get(&kes()),
+            Some(&1_500)
+        );
+        // The child's own subtree is unaffected by the parent's direct postings.
+        assert_eq!(
+            ledger.subtree_balances(till).unwrap().get(&kes()),
+            Some(&500)
+        );
+    }
+
+    #[test]
+    fn a_three_level_tree_counts_each_account_once_at_every_level() {
+        // Extend the fixture chart in memory: grandchild under the KES till.
+        // Building the ledger requires the chart up front, so construct a chart
+        // with the extra level first.
+        let mut chart =
+            ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let till = chart.get_by_code("1010").unwrap().id();
+        chart
+            .insert(daftari_core::Account::new(
+                daftari_core::AccountId(90),
+                "1011",
+                "Petty cash",
+                daftari_core::AccountType::Asset,
+                Some(till),
+                None,
+            ))
+            .unwrap();
+        let mut ledger = Ledger::new(chart, VirtualClock::new(Timestamp(0)), IdGenerator::new(1));
+        let cash = ledger.chart().get_by_code("1000").unwrap().id();
+        let petty = ledger.chart().get_by_code("1011").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for (account, amount) in [(cash, 1_000), (till, 500), (petty, 50)] {
+            let draft = ledger
+                .draft(june15(), "layer")
+                .debit(account, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+        assert_eq!(
+            ledger.subtree_balances(cash).unwrap().get(&kes()),
+            Some(&1_550)
+        );
+        assert_eq!(
+            ledger.subtree_balances(till).unwrap().get(&kes()),
+            Some(&550)
+        );
+        assert_eq!(
+            ledger.subtree_balances(petty).unwrap().get(&kes()),
+            Some(&50)
+        );
+    }
+
+    #[test]
     fn normal_balance_of_an_unknown_account_errors() {
         let ledger = ledger();
         assert_eq!(
