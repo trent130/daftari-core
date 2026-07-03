@@ -126,6 +126,22 @@ impl<C: Clock> Ledger<C> {
             .collect())
     }
 
+    /// Produces the full balance picture: every account in the chart mapped to its
+    /// per-currency normal balance, in deterministic (id, then currency) order.
+    /// Accounts with no postings appear with an empty inner map, so the snapshot
+    /// always covers the entire chart.
+    pub fn all_balances(&self) -> BTreeMap<AccountId, BTreeMap<Currency, i128>> {
+        self.chart()
+            .account_ids()
+            .map(|id| {
+                let normal = self
+                    .normal_balances(id)
+                    .expect("ids come from the chart itself");
+                (id, normal)
+            })
+            .collect()
+    }
+
     /// Folds the log into the normal balance of `account`: the raw balance signed
     /// so that an account carrying value on its normal side reads positive. An
     /// asset with net debits is positive; a liability with net credits is
@@ -514,6 +530,44 @@ mod tests {
             ledger.subtree_balances(petty).unwrap().get(&kes()),
             Some(&50)
         );
+    }
+
+    #[test]
+    fn all_balances_covers_every_account_in_stable_order() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(draft).unwrap();
+        let snapshot = ledger.all_balances();
+        assert_eq!(snapshot.len(), ledger.chart().len());
+        let ids: Vec<AccountId> = snapshot.keys().copied().collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(ids, sorted);
+        assert_eq!(snapshot.get(&till).unwrap().get(&kes()), Some(&500));
+        // An unposted account is present with an empty balance map.
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        assert!(snapshot.get(&equity).unwrap().is_empty());
+    }
+
+    #[test]
+    fn all_balances_agrees_with_per_account_queries() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "supplier prepayment")
+            .debit(till, Money::new(2_400, kes()))
+            .credit(payable, Money::new(2_400, kes()));
+        ledger.post(draft).unwrap();
+        let snapshot = ledger.all_balances();
+        for (&id, balances) in &snapshot {
+            assert_eq!(balances, &ledger.normal_balances(id).unwrap());
+        }
     }
 
     #[test]

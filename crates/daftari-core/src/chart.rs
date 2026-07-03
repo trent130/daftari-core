@@ -242,6 +242,11 @@ impl ChartOfAccounts {
         Ok(chart)
     }
 
+    /// Iterates every account id in the chart in ascending order.
+    pub fn account_ids(&self) -> impl Iterator<Item = AccountId> + '_ {
+        self.by_id.keys().copied()
+    }
+
     /// Returns the number of accounts in the chart.
     pub fn len(&self) -> usize {
         self.by_id.len()
