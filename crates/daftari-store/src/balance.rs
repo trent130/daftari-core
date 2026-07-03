@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use thiserror::Error;
 
-use daftari_core::{AccountId, Currency, Direction};
+use daftari_core::{AccountId, Currency, Direction, Money};
 
 use crate::clock::Clock;
 use crate::event::Event;
@@ -14,6 +14,14 @@ pub enum BalanceError {
     /// The balance was requested for an account id not in the chart.
     #[error("unknown account {0:?}")]
     UnknownAccount(AccountId),
+    /// A single `Money` was requested for an account whose postings span more
+    /// than one currency; use the per-currency view instead.
+    #[error("account {0:?} holds balances in multiple currencies")]
+    MultiCurrency(AccountId),
+    /// A single `Money` was requested for a multi-currency account that has no
+    /// postings, so no denomination can be inferred for the zero.
+    #[error("account {0:?} has no postings and no fixed currency")]
+    NoCurrency(AccountId),
 }
 
 impl<C: Clock> Ledger<C> {
@@ -39,6 +47,37 @@ impl<C: Clock> Ledger<C> {
             }
         }
         totals
+    }
+
+    /// Returns the normal balance of `account` as a typed [`Money`].
+    ///
+    /// The denomination is the account's fixed currency when it has one (a zero
+    /// balance is zero of that currency, even with no postings). A multi-currency
+    /// account resolves to the single currency its postings use, errors with
+    /// [`BalanceError::MultiCurrency`] when postings span several, and with
+    /// [`BalanceError::NoCurrency`] when it has no postings at all — a bare zero
+    /// has no meaningful denomination.
+    pub fn balance(&self, account: AccountId) -> Result<Money, BalanceError> {
+        let fixed = self
+            .chart()
+            .get(account)
+            .ok_or(BalanceError::UnknownAccount(account))?
+            .currency();
+        let mut normal = self.normal_balances(account)?;
+        match fixed {
+            Some(currency) => {
+                let minor = normal.remove(&currency).unwrap_or(0);
+                Ok(Money::new(minor, currency))
+            }
+            None => match normal.len() {
+                0 => Err(BalanceError::NoCurrency(account)),
+                1 => {
+                    let (currency, minor) = normal.pop_first().expect("length checked");
+                    Ok(Money::new(minor, currency))
+                }
+                _ => Err(BalanceError::MultiCurrency(account)),
+            },
+        }
     }
 
     /// Folds the log into the normal balance of `account`: the raw balance signed
@@ -201,6 +240,64 @@ mod tests {
         assert_eq!(
             ledger.normal_balances(depreciation).unwrap().get(&kes()),
             Some(&-700)
+        );
+    }
+
+    fn usd() -> Currency {
+        Currency::new("USD", 2).unwrap()
+    }
+
+    #[test]
+    fn balance_of_a_fixed_currency_account_is_typed_even_at_zero() {
+        let ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        assert_eq!(ledger.balance(till).unwrap(), Money::zero(kes()));
+    }
+
+    #[test]
+    fn balance_of_a_single_currency_history_resolves_that_currency() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(draft).unwrap();
+        // 4000 is multi-currency but has only KES postings; sign is normal
+        // (revenue credit-heavy reads positive).
+        assert_eq!(ledger.balance(revenue).unwrap(), Money::new(500, kes()));
+    }
+
+    #[test]
+    fn balance_of_a_true_multi_currency_history_errors() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let usd_account = ledger.chart().get_by_code("1020").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let kes_fee = ledger
+            .draft(june15(), "kes fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(kes_fee).unwrap();
+        let usd_fee = ledger
+            .draft(june15(), "usd fee")
+            .debit(usd_account, Money::new(300, usd()))
+            .credit(revenue, Money::new(300, usd()));
+        ledger.post(usd_fee).unwrap();
+        assert_eq!(
+            ledger.balance(revenue).unwrap_err(),
+            BalanceError::MultiCurrency(revenue)
+        );
+    }
+
+    #[test]
+    fn balance_of_an_unposted_floating_account_errors() {
+        let ledger = ledger();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        assert_eq!(
+            ledger.balance(revenue).unwrap_err(),
+            BalanceError::NoCurrency(revenue)
         );
     }
 
