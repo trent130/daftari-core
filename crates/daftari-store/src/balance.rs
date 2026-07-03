@@ -80,6 +80,20 @@ impl<C: Clock> Ledger<C> {
         }
     }
 
+    /// Returns the normal balance of `account` split per currency, as typed
+    /// [`Money`] values in deterministic (currency-code) order. Currencies with no
+    /// postings do not appear; an account with no postings yields an empty map.
+    pub fn balances_by_currency(
+        &self,
+        account: AccountId,
+    ) -> Result<BTreeMap<Currency, Money>, BalanceError> {
+        Ok(self
+            .normal_balances(account)?
+            .into_iter()
+            .map(|(currency, minor)| (currency, Money::new(minor, currency)))
+            .collect())
+    }
+
     /// Folds the log into the normal balance of `account`: the raw balance signed
     /// so that an account carrying value on its normal side reads positive. An
     /// asset with net debits is positive; a liability with net credits is
@@ -299,6 +313,41 @@ mod tests {
             ledger.balance(revenue).unwrap_err(),
             BalanceError::NoCurrency(revenue)
         );
+    }
+
+    #[test]
+    fn balances_by_currency_splits_and_orders_deterministically() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let usd_account = ledger.chart().get_by_code("1020").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        // Post USD before KES: output order must still be code order (KES < USD).
+        let usd_fee = ledger
+            .draft(june15(), "usd fee")
+            .debit(usd_account, Money::new(300, usd()))
+            .credit(revenue, Money::new(300, usd()));
+        ledger.post(usd_fee).unwrap();
+        let kes_fee = ledger
+            .draft(june15(), "kes fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(kes_fee).unwrap();
+        let split = ledger.balances_by_currency(revenue).unwrap();
+        let entries: Vec<(Currency, Money)> = split.into_iter().collect();
+        assert_eq!(
+            entries,
+            [
+                (kes(), Money::new(500, kes())),
+                (usd(), Money::new(300, usd())),
+            ]
+        );
+    }
+
+    #[test]
+    fn balances_by_currency_of_an_unposted_account_is_empty() {
+        let ledger = ledger();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        assert!(ledger.balances_by_currency(revenue).unwrap().is_empty());
     }
 
     #[test]
