@@ -142,6 +142,27 @@ impl<C: Clock> Ledger<C> {
             .collect()
     }
 
+    /// Sums raw balances across every account, per currency. In a well-formed
+    /// double-entry ledger every entry adds equal debits and credits, so every
+    /// total must be zero; the returned map contains only currencies whose total
+    /// is *non*-zero. An empty map means the ledger identity holds.
+    pub fn zero_sum_residuals(&self) -> BTreeMap<Currency, i128> {
+        let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
+        for id in self.chart().account_ids() {
+            for (currency, raw) in self.raw_balances(id) {
+                *totals.entry(currency).or_insert(0) += raw;
+            }
+        }
+        totals.retain(|_, total| *total != 0);
+        totals
+    }
+
+    /// Returns true when Σ raw balances over all accounts is zero in every
+    /// currency — the fundamental double-entry identity.
+    pub fn is_zero_sum(&self) -> bool {
+        self.zero_sum_residuals().is_empty()
+    }
+
     /// Folds the log into the normal balance of `account`: the raw balance signed
     /// so that an account carrying value on its normal side reads positive. An
     /// asset with net debits is positive; a liability with net credits is
@@ -568,6 +589,48 @@ mod tests {
         for (&id, balances) in &snapshot {
             assert_eq!(balances, &ledger.normal_balances(id).unwrap());
         }
+    }
+
+    #[test]
+    fn the_ledger_identity_holds_after_several_entries() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        assert!(ledger.is_zero_sum());
+        for amount in [100, 2_500, 999] {
+            let draft = ledger
+                .draft(june15(), "fee")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+            assert!(ledger.is_zero_sum());
+        }
+        let payment = ledger
+            .draft(june15(), "supplier paid")
+            .debit(payable, Money::new(700, kes()))
+            .credit(till, Money::new(700, kes()));
+        ledger.post(payment).unwrap();
+        assert!(ledger.is_zero_sum());
+        assert!(ledger.zero_sum_residuals().is_empty());
+    }
+
+    #[test]
+    fn the_ledger_identity_holds_for_multi_leg_and_multi_currency_entries() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let usd_account = ledger.chart().get_by_code("1020").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let cash = ledger.chart().get_by_code("1000").unwrap().id();
+        let mixed = ledger
+            .draft(june15(), "cross-currency, multi-leg")
+            .debit(till, Money::new(600, kes()))
+            .debit(cash, Money::new(400, kes()))
+            .credit(revenue, Money::new(1_000, kes()))
+            .debit(usd_account, Money::new(250, usd()))
+            .credit(revenue, Money::new(250, usd()));
+        ledger.post(mixed).unwrap();
+        assert!(ledger.is_zero_sum());
     }
 
     #[test]
