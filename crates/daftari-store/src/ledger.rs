@@ -130,6 +130,26 @@ impl<C: Clock> Ledger<C> {
         Ok(id)
     }
 
+    /// Returns every posting against `account`, ordered by `(value_date, seq)`:
+    /// business-date order first, log order as the tie-break within a date. Each
+    /// item carries the sequence number of the entry that produced it.
+    pub fn postings_for(&self, account: AccountId) -> Vec<(u64, &daftari_core::Posting)> {
+        let mut postings: Vec<(u64, &daftari_core::Posting)> = self
+            .log
+            .iter()
+            .flat_map(|sequenced| {
+                let Event::EntryPosted(entry) = &sequenced.event;
+                entry
+                    .postings()
+                    .iter()
+                    .filter(move |p| p.account() == account)
+                    .map(move |p| (sequenced.seq, p))
+            })
+            .collect();
+        postings.sort_by_key(|(seq, posting)| (posting.value_date(), *seq));
+        postings
+    }
+
     /// Returns the chart of accounts.
     pub fn chart(&self) -> &ChartOfAccounts {
         &self.chart
@@ -237,6 +257,58 @@ mod tests {
         assert_eq!(ids, [EntryId(1), EntryId(2), EntryId(3)]);
         let seqs: Vec<u64> = ledger.log().iter().map(|s| s.seq).collect();
         assert_eq!(seqs, [0, 1, 2]);
+    }
+
+    #[test]
+    fn postings_for_orders_by_value_date_then_sequence() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let june10 = Date::new(2024, 6, 10).unwrap();
+        // Posted later in the log but value-dated earlier: must sort first.
+        let first = ledger
+            .draft(june15(), "later date")
+            .debit(till, Money::new(200, kes()))
+            .credit(revenue, Money::new(200, kes()));
+        ledger.post(first).unwrap();
+        let second = ledger
+            .draft(june10, "earlier date")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        ledger.post(second).unwrap();
+        let postings = ledger.postings_for(till);
+        assert_eq!(postings.len(), 2);
+        assert_eq!(postings[0].1.value_date(), june10);
+        assert_eq!(postings[0].0, 1);
+        assert_eq!(postings[1].1.value_date(), june15());
+        assert_eq!(postings[1].0, 0);
+    }
+
+    #[test]
+    fn postings_sharing_a_value_date_keep_log_order() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for amount in [100, 200, 300] {
+            let draft = ledger
+                .draft(june15(), "same day")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+        let amounts: Vec<i128> = ledger
+            .postings_for(till)
+            .iter()
+            .map(|(_, p)| p.amount().minor_units())
+            .collect();
+        assert_eq!(amounts, [100, 200, 300]);
+    }
+
+    #[test]
+    fn an_account_with_no_postings_yields_an_empty_view() {
+        let ledger = ledger();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        assert!(ledger.postings_for(payable).is_empty());
     }
 
     #[test]
