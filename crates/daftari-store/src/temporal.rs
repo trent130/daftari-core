@@ -208,6 +208,35 @@ mod tests {
     }
 
     #[test]
+    fn postings_sharing_a_value_date_fold_in_sequence_order() {
+        let mut ledger = ledger();
+        // Three same-date postings: the running series must fold them in log
+        // order, so intermediate values are stable and reproducible.
+        post_fee(&mut ledger, d(6, 15), 100);
+        post_fee(&mut ledger, d(6, 15), 200);
+        post_fee(&mut ledger, d(6, 15), 400);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let series = ledger.running_balance(till, kes(), d(6, 15)).unwrap();
+        let picture: Vec<(u64, i128)> = series.iter().map(|p| (p.seq, p.balance)).collect();
+        assert_eq!(picture, [(0, 100), (1, 300), (2, 700)]);
+    }
+
+    #[test]
+    fn seq_breaks_ties_even_when_dates_interleave() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 15), 100);
+        post_fee(&mut ledger, d(6, 10), 50);
+        post_fee(&mut ledger, d(6, 15), 200);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let series = ledger.running_balance(till, kes(), d(6, 30)).unwrap();
+        let order: Vec<(Date, u64)> = series.iter().map(|p| (p.value_date, p.seq)).collect();
+        // Date first; within June 15th the earlier seq (0) precedes the later (2).
+        assert_eq!(order, [(d(6, 10), 1), (d(6, 15), 0), (d(6, 15), 2)]);
+        let balances: Vec<i128> = series.iter().map(|p| p.balance).collect();
+        assert_eq!(balances, [50, 150, 350]);
+    }
+
+    #[test]
     fn normal_as_of_signs_by_the_account_normal_side() {
         let mut ledger = ledger();
         post_fee(&mut ledger, d(6, 15), 500);
