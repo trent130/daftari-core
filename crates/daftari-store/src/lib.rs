@@ -8,7 +8,9 @@
 mod clock;
 mod event;
 mod ids;
+mod log;
 
 pub use clock::{Clock, FixedClock, VirtualClock};
 pub use event::{Event, Sequenced};
 pub use ids::IdGenerator;
+pub use log::EventLog;

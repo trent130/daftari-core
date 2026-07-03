@@ -1,0 +1,107 @@
+use daftari_core::Timestamp;
+
+use crate::clock::Clock;
+use crate::event::{Event, Sequenced};
+
+/// Append-only sequence of ledger events.
+///
+/// The log is the single source of truth: events enter through [`EventLog::append`]
+/// and are never mutated or removed. Sequence numbers are dense (0, 1, 2, …) and
+/// assigned by the log itself.
+#[derive(Debug, Default)]
+pub struct EventLog {
+    events: Vec<Sequenced>,
+}
+
+impl EventLog {
+    /// Returns an empty log.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Appends `event`, assigning the next sequence number and stamping it with
+    /// `clock`'s current logical time. Returns the assigned sequence number.
+    pub fn append(&mut self, event: Event, clock: &dyn Clock) -> u64 {
+        let seq = self.events.len() as u64;
+        self.events.push(Sequenced {
+            seq,
+            timestamp: clock.now(),
+            event,
+        });
+        seq
+    }
+
+    /// Iterates every event in sequence order.
+    pub fn iter(&self) -> impl Iterator<Item = &Sequenced> {
+        self.events.iter()
+    }
+
+    /// Returns the number of events in the log.
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// Returns true when the log holds no events.
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// Returns the sequence number of the most recent event, or `None` for an
+    /// empty log.
+    pub fn head_seq(&self) -> Option<u64> {
+        self.events.last().map(|s| s.seq)
+    }
+
+    /// Returns the timestamp of the most recent event, or `None` for an empty log.
+    pub fn head_timestamp(&self) -> Option<Timestamp> {
+        self.events.last().map(|s| s.timestamp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::VirtualClock;
+    use daftari_core::{AccountId, Currency, Date, EntryId, JournalEntry, Money};
+
+    fn entry(id: u64) -> Event {
+        let kes = Currency::new("KES", 2).unwrap();
+        Event::EntryPosted(
+            JournalEntry::builder(EntryId(id), Date::new(2024, 6, 15).unwrap(), "test")
+                .debit(AccountId(1), Money::new(100, kes))
+                .credit(AccountId(8), Money::new(100, kes))
+                .build()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn append_assigns_dense_increasing_sequence_numbers() {
+        let clock = VirtualClock::new(Timestamp(0));
+        let mut log = EventLog::new();
+        assert_eq!(log.append(entry(1), &clock), 0);
+        assert_eq!(log.append(entry(2), &clock), 1);
+        assert_eq!(log.append(entry(3), &clock), 2);
+        assert_eq!(log.head_seq(), Some(2));
+    }
+
+    #[test]
+    fn iter_yields_events_in_sequence_order_with_their_timestamps() {
+        let clock = VirtualClock::new(Timestamp(10));
+        let mut log = EventLog::new();
+        log.append(entry(1), &clock);
+        log.append(entry(2), &clock);
+        let seen: Vec<(u64, Timestamp)> = log.iter().map(|s| (s.seq, s.timestamp)).collect();
+        assert_eq!(seen, [(0, Timestamp(10)), (1, Timestamp(11))]);
+    }
+
+    #[test]
+    fn an_empty_log_reports_itself_as_such() {
+        let log = EventLog::new();
+        assert!(log.is_empty());
+        assert_eq!(log.len(), 0);
+        assert_eq!(log.head_seq(), None);
+        assert_eq!(log.head_timestamp(), None);
+        assert_eq!(log.iter().count(), 0);
+    }
+}
