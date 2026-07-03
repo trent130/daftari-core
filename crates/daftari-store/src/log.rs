@@ -1,7 +1,18 @@
+use thiserror::Error;
+
 use daftari_core::Timestamp;
 
 use crate::clock::Clock;
 use crate::event::{Event, Sequenced};
+
+/// Errors produced when persisting or restoring an [`EventLog`].
+#[derive(Debug, Error)]
+pub enum LogError {
+    /// The serialized form could not be parsed, or the parsed events violated the
+    /// log's structural invariants (dense, zero-based, increasing sequence).
+    #[error("malformed event log: {0}")]
+    Malformed(String),
+}
 
 /// Append-only sequence of ledger events.
 ///
@@ -55,6 +66,31 @@ impl EventLog {
             .iter()
             .skip(from_seq as usize)
             .take(to_seq.saturating_sub(from_seq) as usize)
+    }
+
+    /// Serializes the raw log to JSON. The output preserves every assigned
+    /// sequence number and timestamp exactly, so a load reproduces the log
+    /// byte-for-byte in meaning.
+    pub fn save(&self) -> String {
+        serde_json::to_string_pretty(&self.events).expect("log events always serialize")
+    }
+
+    /// Restores a log from [`EventLog::save`] output. Errors with
+    /// [`LogError::Malformed`] when the JSON does not parse or the sequence
+    /// numbers are not exactly `0, 1, 2, …` in order — a gap or reordering means
+    /// the file was tampered with or truncated.
+    pub fn load(json: &str) -> Result<Self, LogError> {
+        let events: Vec<Sequenced> =
+            serde_json::from_str(json).map_err(|e| LogError::Malformed(e.to_string()))?;
+        for (index, sequenced) in events.iter().enumerate() {
+            if sequenced.seq != index as u64 {
+                return Err(LogError::Malformed(format!(
+                    "expected seq {index} at position {index}, found {}",
+                    sequenced.seq
+                )));
+            }
+        }
+        Ok(Self { events })
     }
 
     /// Returns the sequence number of the most recent event, or `None` for an
@@ -134,6 +170,46 @@ mod tests {
         // A window past the head is clamped by the underlying iterator.
         assert_eq!(log.events_between(2, 100).count(), 1);
         assert_eq!(log.events_between(50, 100).count(), 0);
+    }
+
+    #[test]
+    fn save_then_load_reproduces_seqs_timestamps_and_events_exactly() {
+        let clock = VirtualClock::new(Timestamp(40));
+        let mut log = EventLog::new();
+        for id in 1..=4 {
+            log.append(entry(id), &clock);
+        }
+        let restored = EventLog::load(&log.save()).unwrap();
+        let original: Vec<&Sequenced> = log.iter().collect();
+        let loaded: Vec<&Sequenced> = restored.iter().collect();
+        assert_eq!(original, loaded);
+        assert_eq!(restored.head_seq(), Some(3));
+        assert_eq!(restored.head_timestamp(), Some(Timestamp(43)));
+    }
+
+    #[test]
+    fn load_rejects_json_that_is_not_a_log() {
+        assert!(EventLog::load("not json").is_err());
+        assert!(EventLog::load("{}").is_err());
+    }
+
+    #[test]
+    fn load_rejects_gapped_or_reordered_sequences() {
+        let clock = VirtualClock::new(Timestamp(0));
+        let mut log = EventLog::new();
+        log.append(entry(1), &clock);
+        log.append(entry(2), &clock);
+        let tampered = log.save().replace("\"seq\": 1", "\"seq\": 5");
+        assert!(matches!(
+            EventLog::load(&tampered),
+            Err(LogError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn an_empty_log_round_trips() {
+        let restored = EventLog::load(&EventLog::new().save()).unwrap();
+        assert!(restored.is_empty());
     }
 
     #[test]
