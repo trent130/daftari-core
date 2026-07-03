@@ -168,6 +168,43 @@ mod tests {
     }
 
     #[test]
+    fn a_contra_asset_with_net_credits_has_a_positive_normal_balance() {
+        let mut ledger = ledger();
+        // 1510 is accumulated depreciation: a contra asset, so its normal side is
+        // credit even though its type is asset.
+        let depreciation = ledger.chart().get_by_code("1510").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "monthly depreciation")
+            .debit(equity, Money::new(1_200, kes()))
+            .credit(depreciation, Money::new(1_200, kes()));
+        ledger.post(draft).unwrap();
+        assert_eq!(ledger.raw_balances(depreciation).get(&kes()), Some(&-1_200));
+        assert_eq!(
+            ledger.normal_balances(depreciation).unwrap().get(&kes()),
+            Some(&1_200)
+        );
+    }
+
+    #[test]
+    fn a_contra_asset_with_net_debits_reads_negative() {
+        let mut ledger = ledger();
+        let depreciation = ledger.chart().get_by_code("1510").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        // A reversal larger than any accumulated balance drives the contra account
+        // debit-heavy, which must present as negative in normal terms.
+        let draft = ledger
+            .draft(june15(), "depreciation reversal")
+            .debit(depreciation, Money::new(700, kes()))
+            .credit(equity, Money::new(700, kes()));
+        ledger.post(draft).unwrap();
+        assert_eq!(
+            ledger.normal_balances(depreciation).unwrap().get(&kes()),
+            Some(&-700)
+        );
+    }
+
+    #[test]
     fn normal_balance_of_an_unknown_account_errors() {
         let ledger = ledger();
         assert_eq!(
