@@ -149,6 +149,22 @@ impl<C: Clock> Ledger<C> {
             .collect())
     }
 
+    /// Produces the full balance picture as of `date` (inclusive): every account
+    /// in the chart mapped to its per-currency normal balance at that boundary,
+    /// in deterministic (id, then currency) order. The as-of counterpart of
+    /// `all_balances`; at a date on or after every posting the two agree.
+    pub fn all_balances_as_of(&self, date: Date) -> BTreeMap<AccountId, BTreeMap<Currency, i128>> {
+        self.chart()
+            .account_ids()
+            .map(|id| {
+                let normal = self
+                    .normal_balances_as_of(id, date)
+                    .expect("ids come from the chart itself");
+                (id, normal)
+            })
+            .collect()
+    }
+
     /// Normal-signed balance of `account` as of `date` (inclusive), per currency.
     pub fn normal_balances_as_of(
         &self,
@@ -465,6 +481,35 @@ mod tests {
             err.to_string(),
             "inverted date range: 2024-06-20 is after 2024-06-10"
         );
+    }
+
+    #[test]
+    fn the_as_of_snapshot_matches_per_account_queries_in_stable_order() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 10), 300);
+        post_fee(&mut ledger, d(6, 20), 900);
+        let snapshot = ledger.all_balances_as_of(d(6, 15));
+        assert_eq!(snapshot.len(), ledger.chart().len());
+        let ids: Vec<AccountId> = snapshot.keys().copied().collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(ids, sorted);
+        for (&id, balances) in &snapshot {
+            assert_eq!(
+                balances,
+                &ledger.normal_balances_as_of(id, d(6, 15)).unwrap()
+            );
+        }
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        assert_eq!(snapshot.get(&till).unwrap().get(&kes()), Some(&300));
+    }
+
+    #[test]
+    fn an_as_of_snapshot_past_every_posting_equals_the_live_snapshot() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 10), 300);
+        post_fee(&mut ledger, d(6, 20), 900);
+        assert_eq!(ledger.all_balances_as_of(d(12, 31)), ledger.all_balances());
     }
 
     #[test]
