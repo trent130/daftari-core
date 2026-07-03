@@ -80,6 +80,46 @@ impl<C: Clock> Ledger<C> {
         Ok(series)
     }
 
+    /// Movement of `account` over the window `from..=to`: the normal-signed sum of
+    /// postings with `from <= value_date <= to`, per currency. Both ends are
+    /// inclusive, consistent with the as-of rule (`as_of(to) − as_of(day before
+    /// from)`). A window covering no postings yields an empty map.
+    pub fn balance_between(
+        &self,
+        account: AccountId,
+        from: Date,
+        to: Date,
+    ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
+        let normal_side = self
+            .chart()
+            .get(account)
+            .ok_or(BalanceError::UnknownAccount(account))?
+            .normal_side();
+        let sign: i128 = match normal_side {
+            Direction::Debit => 1,
+            Direction::Credit => -1,
+        };
+        let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
+        for sequenced in self.log().iter() {
+            let Event::EntryPosted(entry) = &sequenced.event;
+            for posting in entry.postings() {
+                if posting.account() != account
+                    || posting.value_date() < from
+                    || posting.value_date() > to
+                {
+                    continue;
+                }
+                let raw = match posting.direction() {
+                    Direction::Debit => posting.amount().minor_units(),
+                    Direction::Credit => -posting.amount().minor_units(),
+                };
+                *totals.entry(posting.amount().currency()).or_insert(0) += raw * sign;
+            }
+        }
+        totals.retain(|_, total| *total != 0);
+        Ok(totals)
+    }
+
     /// Normal-signed balance of `account` as of `date` (inclusive), per currency.
     pub fn normal_balances_as_of(
         &self,
@@ -234,6 +274,60 @@ mod tests {
         assert_eq!(order, [(d(6, 10), 1), (d(6, 15), 0), (d(6, 15), 2)]);
         let balances: Vec<i128> = series.iter().map(|p| p.balance).collect();
         assert_eq!(balances, [50, 150, 350]);
+    }
+
+    #[test]
+    fn movement_includes_both_window_ends() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 9), 111);
+        post_fee(&mut ledger, d(6, 10), 300);
+        post_fee(&mut ledger, d(6, 20), 900);
+        post_fee(&mut ledger, d(6, 21), 222);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        // Postings dated exactly on `from` and exactly on `to` are both counted;
+        // the ones a day outside are not.
+        assert_eq!(
+            ledger
+                .balance_between(till, d(6, 10), d(6, 20))
+                .unwrap()
+                .get(&kes()),
+            Some(&1_200)
+        );
+    }
+
+    #[test]
+    fn movement_over_an_empty_window_is_empty() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 1), 500);
+        post_fee(&mut ledger, d(6, 30), 500);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        assert!(ledger
+            .balance_between(till, d(6, 10), d(6, 20))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn movement_agrees_with_the_difference_of_as_of_balances() {
+        let mut ledger = ledger();
+        post_fee(&mut ledger, d(6, 5), 100);
+        post_fee(&mut ledger, d(6, 12), 250);
+        post_fee(&mut ledger, d(6, 18), 400);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let movement = *ledger
+            .balance_between(till, d(6, 10), d(6, 20))
+            .unwrap()
+            .get(&kes())
+            .unwrap();
+        let at_end = *ledger
+            .raw_balances_as_of(till, d(6, 20))
+            .get(&kes())
+            .unwrap();
+        let before_start = *ledger
+            .raw_balances_as_of(till, d(6, 9))
+            .get(&kes())
+            .unwrap();
+        assert_eq!(movement, at_end - before_start);
     }
 
     #[test]
