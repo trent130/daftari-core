@@ -46,6 +46,17 @@ impl EventLog {
         self.events.is_empty()
     }
 
+    /// Iterates events with `from_seq <= seq < to_seq`: inclusive lower bound,
+    /// exclusive upper bound, matching Rust range convention. An empty or inverted
+    /// range yields nothing.
+    pub fn events_between(&self, from_seq: u64, to_seq: u64) -> impl Iterator<Item = &Sequenced> {
+        // Sequence numbers are dense and zero-based, so seq doubles as the index.
+        self.events
+            .iter()
+            .skip(from_seq as usize)
+            .take(to_seq.saturating_sub(from_seq) as usize)
+    }
+
     /// Returns the sequence number of the most recent event, or `None` for an
     /// empty log.
     pub fn head_seq(&self) -> Option<u64> {
@@ -93,6 +104,36 @@ mod tests {
         log.append(entry(2), &clock);
         let seen: Vec<(u64, Timestamp)> = log.iter().map(|s| (s.seq, s.timestamp)).collect();
         assert_eq!(seen, [(0, Timestamp(10)), (1, Timestamp(11))]);
+    }
+
+    #[test]
+    fn events_between_is_inclusive_exclusive() {
+        let clock = VirtualClock::new(Timestamp(0));
+        let mut log = EventLog::new();
+        for id in 1..=5 {
+            log.append(entry(id), &clock);
+        }
+        let full: Vec<u64> = log.events_between(0, 5).map(|s| s.seq).collect();
+        assert_eq!(full, [0, 1, 2, 3, 4]);
+        let middle: Vec<u64> = log.events_between(1, 4).map(|s| s.seq).collect();
+        assert_eq!(middle, [1, 2, 3]);
+        // The lower bound is included, the upper bound is not.
+        let single: Vec<u64> = log.events_between(2, 3).map(|s| s.seq).collect();
+        assert_eq!(single, [2]);
+    }
+
+    #[test]
+    fn events_between_handles_empty_and_out_of_range_windows() {
+        let clock = VirtualClock::new(Timestamp(0));
+        let mut log = EventLog::new();
+        for id in 1..=3 {
+            log.append(entry(id), &clock);
+        }
+        assert_eq!(log.events_between(1, 1).count(), 0);
+        assert_eq!(log.events_between(2, 1).count(), 0);
+        // A window past the head is clamped by the underlying iterator.
+        assert_eq!(log.events_between(2, 100).count(), 1);
+        assert_eq!(log.events_between(50, 100).count(), 0);
     }
 
     #[test]
