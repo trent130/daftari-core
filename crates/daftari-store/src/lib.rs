@@ -12,6 +12,7 @@ mod ids;
 mod ledger;
 mod log;
 
+pub use balance::BalanceError;
 pub use clock::{Clock, FixedClock, VirtualClock};
 pub use event::{Event, Sequenced};
 pub use ids::IdGenerator;

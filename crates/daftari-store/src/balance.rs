@@ -1,10 +1,20 @@
 use std::collections::BTreeMap;
 
+use thiserror::Error;
+
 use daftari_core::{AccountId, Currency, Direction};
 
 use crate::clock::Clock;
 use crate::event::Event;
 use crate::ledger::Ledger;
+
+/// Errors produced when deriving balances.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum BalanceError {
+    /// The balance was requested for an account id not in the chart.
+    #[error("unknown account {0:?}")]
+    UnknownAccount(AccountId),
+}
 
 impl<C: Clock> Ledger<C> {
     /// Folds the log into the raw balance of `account`: Σ debits − Σ credits in
@@ -29,6 +39,31 @@ impl<C: Clock> Ledger<C> {
             }
         }
         totals
+    }
+
+    /// Folds the log into the normal balance of `account`: the raw balance signed
+    /// so that an account carrying value on its normal side reads positive. An
+    /// asset with net debits is positive; a liability with net credits is
+    /// positive. Errors when the account is not in the chart, since the sign
+    /// depends on the account's type.
+    pub fn normal_balances(
+        &self,
+        account: AccountId,
+    ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
+        let normal_side = self
+            .chart()
+            .get(account)
+            .ok_or(BalanceError::UnknownAccount(account))?
+            .normal_side();
+        let sign: i128 = match normal_side {
+            Direction::Debit => 1,
+            Direction::Credit => -1,
+        };
+        Ok(self
+            .raw_balances(account)
+            .into_iter()
+            .map(|(currency, raw)| (currency, raw * sign))
+            .collect())
     }
 }
 
@@ -96,6 +131,49 @@ mod tests {
             .credit(till, Money::new(300, kes()));
         ledger.post(payment).unwrap();
         assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&500));
+    }
+
+    #[test]
+    fn an_asset_with_net_debits_has_a_positive_normal_balance() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(draft).unwrap();
+        assert_eq!(
+            ledger.normal_balances(till).unwrap().get(&kes()),
+            Some(&500)
+        );
+    }
+
+    #[test]
+    fn a_liability_with_net_credits_has_a_positive_normal_balance() {
+        let mut ledger = ledger();
+        let equipment = ledger.chart().get_by_code("1500").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "laptop on credit")
+            .debit(equipment, Money::new(9_000, kes()))
+            .credit(payable, Money::new(9_000, kes()));
+        ledger.post(draft).unwrap();
+        // Raw is negative (credit-heavy); normal flips it positive.
+        assert_eq!(ledger.raw_balances(payable).get(&kes()), Some(&-9_000));
+        assert_eq!(
+            ledger.normal_balances(payable).unwrap().get(&kes()),
+            Some(&9_000)
+        );
+    }
+
+    #[test]
+    fn normal_balance_of_an_unknown_account_errors() {
+        let ledger = ledger();
+        assert_eq!(
+            ledger.normal_balances(AccountId(999)).unwrap_err(),
+            BalanceError::UnknownAccount(AccountId(999))
+        );
     }
 
     #[test]
