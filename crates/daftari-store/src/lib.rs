@@ -6,5 +6,7 @@
 //! log.
 
 mod clock;
+mod ids;
 
 pub use clock::{Clock, FixedClock, VirtualClock};
+pub use ids::IdGenerator;
