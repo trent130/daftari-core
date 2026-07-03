@@ -120,6 +120,35 @@ impl<C: Clock> Ledger<C> {
         Ok(totals)
     }
 
+    /// Rolls the subtree under `root` (root included) into one per-currency
+    /// balance as of `date` (inclusive), signed by the root's normal side — the
+    /// as-of counterpart of `subtree_balances`, sharing its raw-sum-then-sign
+    /// convention so contra children net correctly.
+    pub fn subtree_balances_as_of(
+        &self,
+        root: AccountId,
+        date: Date,
+    ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
+        let root_account = self
+            .chart()
+            .get(root)
+            .ok_or(BalanceError::UnknownAccount(root))?;
+        let sign: i128 = match root_account.normal_side() {
+            Direction::Debit => 1,
+            Direction::Credit => -1,
+        };
+        let mut totals = self.raw_balances_as_of(root, date);
+        for descendant in self.chart().descendants_of(root) {
+            for (currency, raw) in self.raw_balances_as_of(descendant.id(), date) {
+                *totals.entry(currency).or_insert(0) += raw;
+            }
+        }
+        Ok(totals
+            .into_iter()
+            .map(|(currency, raw)| (currency, raw * sign))
+            .collect())
+    }
+
     /// Normal-signed balance of `account` as of `date` (inclusive), per currency.
     pub fn normal_balances_as_of(
         &self,
@@ -328,6 +357,46 @@ mod tests {
             .get(&kes())
             .unwrap();
         assert_eq!(movement, at_end - before_start);
+    }
+
+    #[test]
+    fn subtree_as_of_respects_the_boundary_inclusively() {
+        let mut ledger = ledger();
+        let cash = ledger.chart().get_by_code("1000").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        // One posting to the parent on the 10th, one to the child on the 15th.
+        let to_parent = ledger
+            .draft(d(6, 10), "direct")
+            .debit(cash, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(to_parent).unwrap();
+        post_fee(&mut ledger, d(6, 15), 500);
+        assert_eq!(
+            ledger
+                .subtree_balances_as_of(cash, d(6, 10))
+                .unwrap()
+                .get(&kes()),
+            Some(&1_000)
+        );
+        assert_eq!(
+            ledger
+                .subtree_balances_as_of(cash, d(6, 15))
+                .unwrap()
+                .get(&kes()),
+            Some(&1_500)
+        );
+    }
+
+    #[test]
+    fn subtree_as_of_a_future_date_equals_the_full_rollup() {
+        let mut ledger = ledger();
+        let cash = ledger.chart().get_by_code("1000").unwrap().id();
+        post_fee(&mut ledger, d(6, 10), 300);
+        post_fee(&mut ledger, d(6, 20), 700);
+        assert_eq!(
+            ledger.subtree_balances_as_of(cash, d(12, 31)).unwrap(),
+            ledger.subtree_balances(cash).unwrap()
+        );
     }
 
     #[test]
