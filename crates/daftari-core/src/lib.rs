@@ -26,6 +26,7 @@ mod money;
 mod rate;
 mod registry;
 mod rounding;
+mod timestamp;
 
 pub use account::{Account, AccountId, AccountType, Direction};
 pub use chart::{ChartError, ChartOfAccounts};
@@ -38,3 +39,4 @@ pub use money::Money;
 pub use rate::{Rate, RateError};
 pub use registry::{CurrencyRegistry, RegistryError};
 pub use rounding::{round_div, Rounding};
+pub use timestamp::Timestamp;

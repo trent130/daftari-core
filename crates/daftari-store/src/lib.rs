@@ -1,0 +1,10 @@
+//! Append-only event store for the daftari ledger.
+//!
+//! The store is the spine that makes replay reproducible: entries are committed
+//! to an append-only log, every id and timestamp comes from injected deterministic
+//! sources, and derived state (balances, indexes) is always a pure fold over the
+//! log.
+
+mod clock;
+
+pub use clock::{Clock, FixedClock, VirtualClock};
