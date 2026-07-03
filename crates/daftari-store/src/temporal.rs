@@ -400,6 +400,43 @@ mod tests {
     }
 
     #[test]
+    fn a_posting_value_dated_in_the_future_is_invisible_to_as_of() {
+        let mut ledger = ledger();
+        // An entry recorded today but value-dated next month, e.g. a post-dated
+        // cheque: it must not appear in any as-of view before its value date.
+        post_fee(&mut ledger, d(7, 15), 5_000);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        assert!(ledger.raw_balances_as_of(till, d(6, 30)).is_empty());
+        assert!(ledger
+            .running_balance(till, kes(), d(6, 30))
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            ledger.raw_balances_as_of(till, d(7, 15)).get(&kes()),
+            Some(&5_000)
+        );
+    }
+
+    #[test]
+    fn as_of_depends_only_on_value_dates_not_recording_order() {
+        // Two ledgers with the same postings recorded in opposite orders must
+        // agree on every as-of balance.
+        let mut forward = ledger();
+        post_fee(&mut forward, d(6, 10), 300);
+        post_fee(&mut forward, d(7, 10), 900);
+        let mut backward = ledger();
+        post_fee(&mut backward, d(7, 10), 900);
+        post_fee(&mut backward, d(6, 10), 300);
+        let till = forward.chart().get_by_code("1010").unwrap().id();
+        for boundary in [d(6, 9), d(6, 10), d(6, 30), d(7, 10), d(12, 31)] {
+            assert_eq!(
+                forward.raw_balances_as_of(till, boundary),
+                backward.raw_balances_as_of(till, boundary),
+            );
+        }
+    }
+
+    #[test]
     fn normal_as_of_signs_by_the_account_normal_side() {
         let mut ledger = ledger();
         post_fee(&mut ledger, d(6, 15), 500);
