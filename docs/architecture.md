@@ -149,3 +149,27 @@ both posted directly and has children contributes its own postings exactly once.
 The whole-ledger identity — Σ raw balances over all accounts is zero in every
 currency — is checkable at any time via `is_zero_sum`; it holds by construction
 because every committed entry adds equal debits and credits per currency.
+
+## Temporal balances
+
+**The boundary rule, stated once:** an as-of query at `date` counts postings
+with `value_date <= date` — the boundary day is *included*. Every temporal API
+derives from this single rule:
+
+- `raw_balances_as_of` / `normal_balances_as_of` / `subtree_balances_as_of` /
+  `all_balances_as_of` count postings up to and including the boundary date.
+- `balance_between(from, to)` is inclusive at **both** ends, which keeps the
+  identity `movement(from, to) == as_of(to) − as_of(day before from)`. Windows
+  with `from == to` are valid one-day windows; `from > to` is rejected as an
+  inverted range rather than silently reading as empty.
+- `DateRange` in the core crate carries the same semantics (`contains` is
+  inclusive of both ends) so every layer shares one definition.
+
+Ordering within the timeline is `(value_date, seq)`: business date first, log
+sequence as the tie-break among postings sharing a date. Running balance series
+fold in exactly this order, so intermediate values are stable across replays.
+
+Value dates are independent of recording order. A posting value-dated in the
+future (a post-dated cheque) is invisible to every as-of view until its value
+date arrives, and two ledgers recording the same postings in different orders
+agree on every as-of balance.
