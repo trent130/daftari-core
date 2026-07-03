@@ -94,6 +94,38 @@ impl<C: Clock> Ledger<C> {
             .collect())
     }
 
+    /// Rolls the whole subtree under `root` (root included) into one per-currency
+    /// balance, signed by the *root's* normal side.
+    ///
+    /// The rollup sums raw balances and applies the root's sign once at the end.
+    /// This is what makes contra children net correctly: equipment 10,000 debit
+    /// with accumulated depreciation 3,000 credit rolls up to 7,000 — net book
+    /// value — rather than 13,000, which is what summing each account's own
+    /// normal balance would produce.
+    pub fn subtree_balances(
+        &self,
+        root: AccountId,
+    ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
+        let root_account = self
+            .chart()
+            .get(root)
+            .ok_or(BalanceError::UnknownAccount(root))?;
+        let sign: i128 = match root_account.normal_side() {
+            Direction::Debit => 1,
+            Direction::Credit => -1,
+        };
+        let mut totals = self.raw_balances(root);
+        for descendant in self.chart().descendants_of(root) {
+            for (currency, raw) in self.raw_balances(descendant.id()) {
+                *totals.entry(currency).or_insert(0) += raw;
+            }
+        }
+        Ok(totals
+            .into_iter()
+            .map(|(currency, raw)| (currency, raw * sign))
+            .collect())
+    }
+
     /// Folds the log into the normal balance of `account`: the raw balance signed
     /// so that an account carrying value on its normal side reads positive. An
     /// asset with net debits is positive; a liability with net credits is
@@ -348,6 +380,67 @@ mod tests {
         let ledger = ledger();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
         assert!(ledger.balances_by_currency(revenue).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_parent_subtree_sums_its_children() {
+        let mut ledger = ledger();
+        // 1000 "Cash and bank" parents 1010 (KES till) and 1020 (USD account).
+        let cash = ledger.chart().get_by_code("1000").unwrap().id();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for amount in [400, 600] {
+            let draft = ledger
+                .draft(june15(), "fee")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+        assert_eq!(
+            ledger.subtree_balances(cash).unwrap().get(&kes()),
+            Some(&1_000)
+        );
+    }
+
+    #[test]
+    fn a_leaf_subtree_equals_its_own_normal_balance() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(750, kes()))
+            .credit(revenue, Money::new(750, kes()));
+        ledger.post(draft).unwrap();
+        assert_eq!(
+            ledger.subtree_balances(till).unwrap(),
+            ledger.normal_balances(till).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_contra_child_nets_against_its_parent_in_the_rollup() {
+        let mut ledger = ledger();
+        // 1500 Equipment parents 1510 Accumulated depreciation (contra).
+        let equipment = ledger.chart().get_by_code("1500").unwrap().id();
+        let depreciation = ledger.chart().get_by_code("1510").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        let purchase = ledger
+            .draft(june15(), "laptop")
+            .debit(equipment, Money::new(10_000, kes()))
+            .credit(payable, Money::new(10_000, kes()));
+        ledger.post(purchase).unwrap();
+        let wear = ledger
+            .draft(june15(), "depreciation")
+            .debit(equity, Money::new(3_000, kes()))
+            .credit(depreciation, Money::new(3_000, kes()));
+        ledger.post(wear).unwrap();
+        // Net book value, not the sum of the two normal balances (13,000).
+        assert_eq!(
+            ledger.subtree_balances(equipment).unwrap().get(&kes()),
+            Some(&7_000)
+        );
     }
 
     #[test]
