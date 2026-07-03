@@ -5,6 +5,7 @@
 //! sources, and derived state (balances, indexes) is always a pure fold over the
 //! log.
 
+mod balance;
 mod clock;
 mod event;
 mod ids;
