@@ -7,6 +7,18 @@ use crate::clock::Clock;
 use crate::event::Event;
 use crate::ledger::Ledger;
 
+/// One point in a running balance series: the cumulative normal-signed balance of
+/// an account immediately after the posting at `seq` took effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunningPoint {
+    /// Sequence number of the entry whose posting produced this point.
+    pub seq: u64,
+    /// Value date of the posting.
+    pub value_date: Date,
+    /// Cumulative normal-signed balance in minor units, after this posting.
+    pub balance: i128,
+}
+
 impl<C: Clock> Ledger<C> {
     /// Raw balance of `account` counting only postings with `value_date <= date`.
     /// The boundary is inclusive: a posting dated exactly `date` is counted. This
@@ -27,6 +39,45 @@ impl<C: Clock> Ledger<C> {
             }
         }
         totals
+    }
+
+    /// Produces the running balance of `account` in `currency`, one point per
+    /// posting with `value_date <= up_to`, in `(value_date, seq)` order. Each
+    /// point's balance is cumulative and normal-signed; the last point equals the
+    /// as-of balance at `up_to`. Postings in other currencies are ignored.
+    pub fn running_balance(
+        &self,
+        account: AccountId,
+        currency: Currency,
+        up_to: Date,
+    ) -> Result<Vec<RunningPoint>, BalanceError> {
+        let normal_side = self
+            .chart()
+            .get(account)
+            .ok_or(BalanceError::UnknownAccount(account))?
+            .normal_side();
+        let sign: i128 = match normal_side {
+            Direction::Debit => 1,
+            Direction::Credit => -1,
+        };
+        let mut series = Vec::new();
+        let mut cumulative: i128 = 0;
+        for (seq, posting) in self.postings_for(account) {
+            if posting.value_date() > up_to || posting.amount().currency() != currency {
+                continue;
+            }
+            let raw = match posting.direction() {
+                Direction::Debit => posting.amount().minor_units(),
+                Direction::Credit => -posting.amount().minor_units(),
+            };
+            cumulative += raw * sign;
+            series.push(RunningPoint {
+                seq,
+                value_date: posting.value_date(),
+                balance: cumulative,
+            });
+        }
+        Ok(series)
     }
 
     /// Normal-signed balance of `account` as of `date` (inclusive), per currency.
@@ -116,6 +167,43 @@ mod tests {
         assert_eq!(
             ledger.raw_balances_as_of(till, d(6, 30)).get(&kes()),
             Some(&1_200)
+        );
+    }
+
+    #[test]
+    fn running_balance_is_cumulative_in_date_order() {
+        let mut ledger = ledger();
+        // Posted out of date order deliberately.
+        post_fee(&mut ledger, d(6, 20), 900);
+        post_fee(&mut ledger, d(6, 10), 300);
+        post_fee(&mut ledger, d(6, 15), 500);
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let series = ledger.running_balance(till, kes(), d(6, 30)).unwrap();
+        let picture: Vec<(Date, i128)> = series.iter().map(|p| (p.value_date, p.balance)).collect();
+        assert_eq!(
+            picture,
+            [(d(6, 10), 300), (d(6, 15), 800), (d(6, 20), 1_700)]
+        );
+        // The series honours the cut-off date and matches the as-of fold.
+        let truncated = ledger.running_balance(till, kes(), d(6, 15)).unwrap();
+        assert_eq!(truncated.last().unwrap().balance, 800);
+        assert_eq!(
+            ledger.raw_balances_as_of(till, d(6, 15)).get(&kes()),
+            Some(&800)
+        );
+    }
+
+    #[test]
+    fn running_balance_of_an_unposted_account_is_empty() {
+        let ledger = ledger();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        assert!(ledger
+            .running_balance(equity, kes(), d(6, 30))
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            ledger.running_balance(AccountId(999), kes(), d(6, 30)),
+            Err(BalanceError::UnknownAccount(AccountId(999)))
         );
     }
 

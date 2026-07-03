@@ -19,3 +19,4 @@ pub use event::{Event, Sequenced};
 pub use ids::IdGenerator;
 pub use ledger::{Draft, Ledger, LedgerError};
 pub use log::{EventLog, LogError};
+pub use temporal::RunningPoint;
