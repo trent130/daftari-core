@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use daftari_core::{AccountId, Currency, EntryId};
 
+use crate::clock::Clock;
 use crate::idempotency::IdempotencyKey;
+use crate::ledger::Ledger;
 
 /// A point-in-time capture of derived ledger state: every account's normal
 /// balance and the idempotency index, both as of a specific log position.
@@ -32,6 +34,28 @@ pub struct Snapshot {
     pub idempotency_index: Vec<(IdempotencyKey, EntryId)>,
 }
 
+impl<C: Clock> Ledger<C> {
+    /// Captures the current state — every account's normal balance and the
+    /// idempotency index — as a [`Snapshot`] positioned at the log's head
+    /// sequence. Taking a snapshot of an empty ledger yields `at_seq: 0` with
+    /// empty balances, matching the convention that a fresh log's "head" is
+    /// position zero before anything has been appended.
+    pub fn take_snapshot(&self) -> Snapshot {
+        let at_seq = self.log().head_seq().map_or(0, |seq| seq + 1);
+        let balances = self
+            .all_balances()
+            .into_iter()
+            .map(|(id, per_currency)| (id, per_currency.into_iter().collect()))
+            .collect();
+        let idempotency_index = self.idempotency_index_entries();
+        Snapshot {
+            at_seq,
+            balances,
+            idempotency_index,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,6 +69,49 @@ mod tests {
         };
         assert_eq!(snapshot.at_seq, 5);
         assert!(snapshot.balances.is_empty());
+        assert!(snapshot.idempotency_index.is_empty());
+    }
+
+    #[test]
+    fn take_snapshot_matches_live_balances_at_the_head_sequence() {
+        use crate::clock::VirtualClock;
+        use crate::ids::IdGenerator;
+        use daftari_core::{ChartOfAccounts, Date, Money, Timestamp};
+
+        let chart =
+            ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let mut ledger = Ledger::new(chart, VirtualClock::new(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+            .debit(till, Money::new(500, Currency::new("KES", 2).unwrap()))
+            .credit(revenue, Money::new(500, Currency::new("KES", 2).unwrap()));
+        ledger.post(draft).unwrap();
+
+        let snapshot = ledger.take_snapshot();
+        assert_eq!(snapshot.at_seq, 1);
+        let till_balance: BTreeMap<Currency, i128> = snapshot
+            .balances
+            .get(&till)
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect();
+        assert_eq!(till_balance, ledger.normal_balances(till).unwrap());
+    }
+
+    #[test]
+    fn take_snapshot_of_an_empty_ledger_is_at_seq_zero() {
+        use crate::clock::VirtualClock;
+        use crate::ids::IdGenerator;
+        use daftari_core::{ChartOfAccounts, Timestamp};
+
+        let chart =
+            ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let ledger = Ledger::new(chart, VirtualClock::new(Timestamp(0)), IdGenerator::new(1));
+        let snapshot = ledger.take_snapshot();
+        assert_eq!(snapshot.at_seq, 0);
         assert!(snapshot.idempotency_index.is_empty());
     }
 

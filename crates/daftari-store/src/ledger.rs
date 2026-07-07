@@ -225,6 +225,16 @@ impl<C: Clock> Ledger<C> {
         self.idempotency_index.get(key).copied()
     }
 
+    /// Returns the idempotency index as `(key, id)` pairs in deterministic key
+    /// order. Used by [`crate::Snapshot`] capture, where the index must be
+    /// stored as pairs rather than a map (see `Snapshot::idempotency_index`).
+    pub(crate) fn idempotency_index_entries(&self) -> Vec<(IdempotencyKey, EntryId)> {
+        self.idempotency_index
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect()
+    }
+
     /// Returns the chart of accounts.
     pub fn chart(&self) -> &ChartOfAccounts {
         &self.chart
