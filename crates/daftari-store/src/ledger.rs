@@ -4,6 +4,8 @@ use daftari_core::{
     AccountId, ChartOfAccounts, Date, Direction, EntryError, EntryId, JournalEntry, Money,
 };
 
+use std::collections::BTreeMap;
+
 use crate::clock::Clock;
 use crate::event::Event;
 use crate::idempotency::IdempotencyKey;
@@ -83,6 +85,7 @@ pub struct Ledger<C: Clock> {
     log: EventLog,
     clock: C,
     ids: IdGenerator,
+    idempotency_index: BTreeMap<IdempotencyKey, EntryId>,
 }
 
 impl<C: Clock> Ledger<C> {
@@ -93,6 +96,7 @@ impl<C: Clock> Ledger<C> {
             log: EventLog::new(),
             clock,
             ids,
+            idempotency_index: BTreeMap::new(),
         }
     }
 
@@ -122,6 +126,11 @@ impl<C: Clock> Ledger<C> {
         draft: Draft,
         key: IdempotencyKey,
     ) -> Result<EntryId, LedgerError> {
+        // A key seen before returns the original id: no validation, no new
+        // event, no id consumed. The retry is a no-op by design.
+        if let Some(&existing) = self.idempotency_index.get(&key) {
+            return Ok(existing);
+        }
         self.commit(draft, Some(key))
     }
 
@@ -145,6 +154,9 @@ impl<C: Clock> Ledger<C> {
         let entry = builder.build_against(&self.chart)?;
         let id = self.ids.next_entry_id();
         debug_assert_eq!(id, entry.id());
+        if let Some(key) = key.clone() {
+            self.idempotency_index.insert(key, id);
+        }
         self.log.append(
             Event::EntryPosted {
                 entry,
@@ -353,6 +365,27 @@ mod tests {
             idempotency_key, ..
         } = &ledger.log().iter().next().unwrap().event;
         assert_eq!(idempotency_key, &Some(IdempotencyKey::new("mpesa-abc")));
+    }
+
+    #[test]
+    fn a_second_post_with_the_same_key_dedups_to_the_original_id() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let key = IdempotencyKey::new("mpesa-abc");
+        let first = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let first_id = ledger.post_with_key(first, key.clone()).unwrap();
+        let retry = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let retry_id = ledger.post_with_key(retry, key).unwrap();
+        assert_eq!(first_id, retry_id);
+        // No second event was appended.
+        assert_eq!(ledger.log().len(), 1);
     }
 
     #[test]
