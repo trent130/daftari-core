@@ -195,6 +195,13 @@ impl<C: Clock> Ledger<C> {
         postings
     }
 
+    /// Looks up the [`EntryId`] a given idempotency key resolved to, if any.
+    /// Backed by the in-memory index; see [`Ledger::rebuild_index`] for
+    /// reconstructing this index after loading a persisted log.
+    pub fn resolve_key(&self, key: &IdempotencyKey) -> Option<EntryId> {
+        self.idempotency_index.get(key).copied()
+    }
+
     /// Returns the chart of accounts.
     pub fn chart(&self) -> &ChartOfAccounts {
         &self.chart
@@ -417,6 +424,41 @@ mod tests {
         assert_eq!(ledger.log().len(), 1);
         // The committed entry is the original 100, not the drifted 999.
         assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&100));
+    }
+
+    #[test]
+    fn the_idempotency_key_survives_a_log_save_and_load_round_trip() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        ledger
+            .post_with_key(draft, IdempotencyKey::new("mpesa-abc"))
+            .unwrap();
+        let json = ledger.log().save();
+        let restored = EventLog::load(&json).unwrap();
+        let Event::EntryPosted {
+            idempotency_key, ..
+        } = &restored.iter().next().unwrap().event;
+        assert_eq!(idempotency_key, &Some(IdempotencyKey::new("mpesa-abc")));
+    }
+
+    #[test]
+    fn resolve_key_reports_the_id_a_key_resolved_to() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let key = IdempotencyKey::new("mpesa-abc");
+        assert_eq!(ledger.resolve_key(&key), None);
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let id = ledger.post_with_key(draft, key.clone()).unwrap();
+        assert_eq!(ledger.resolve_key(&key), Some(id));
     }
 
     #[test]
