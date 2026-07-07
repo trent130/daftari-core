@@ -100,6 +100,31 @@ impl<C: Clock> Ledger<C> {
         }
     }
 
+    /// Reopens a ledger over an already-populated `log`: the id generator should
+    /// already be seeded past the log's highest assigned id, and the idempotency
+    /// index is rebuilt by scanning every event exactly once. Applying the same
+    /// log twice (or opening the same log independently) produces the same
+    /// index — replay never double-applies a key.
+    pub fn from_log(chart: ChartOfAccounts, clock: C, ids: IdGenerator, log: EventLog) -> Self {
+        let mut idempotency_index = BTreeMap::new();
+        for sequenced in log.iter() {
+            let Event::EntryPosted {
+                entry,
+                idempotency_key,
+            } = &sequenced.event;
+            if let Some(key) = idempotency_key {
+                idempotency_index.insert(key.clone(), entry.id());
+            }
+        }
+        Self {
+            chart,
+            log,
+            clock,
+            ids,
+            idempotency_index,
+        }
+    }
+
     /// Starts a draft entry dated `value_date`. The ledger assigns the entry id
     /// itself when the draft is posted, keeping id assignment inside one
     /// deterministic lineage.
@@ -196,8 +221,6 @@ impl<C: Clock> Ledger<C> {
     }
 
     /// Looks up the [`EntryId`] a given idempotency key resolved to, if any.
-    /// Backed by the in-memory index; see [`Ledger::rebuild_index`] for
-    /// reconstructing this index after loading a persisted log.
     pub fn resolve_key(&self, key: &IdempotencyKey) -> Option<EntryId> {
         self.idempotency_index.get(key).copied()
     }
@@ -459,6 +482,40 @@ mod tests {
             .credit(revenue, Money::new(100, kes()));
         let id = ledger.post_with_key(draft, key.clone()).unwrap();
         assert_eq!(ledger.resolve_key(&key), Some(id));
+    }
+
+    #[test]
+    fn replaying_a_saved_log_rebuilds_the_index_and_dedup_still_works() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let key = IdempotencyKey::new("mpesa-abc");
+        let draft = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let original_id = ledger.post_with_key(draft, key.clone()).unwrap();
+
+        let chart =
+            ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let restored_log = EventLog::load(&ledger.log().save()).unwrap();
+        let mut reopened = Ledger::from_log(
+            chart,
+            VirtualClock::new(Timestamp(1)),
+            IdGenerator::new(2),
+            restored_log,
+        );
+        assert_eq!(reopened.resolve_key(&key), Some(original_id));
+
+        // Re-posting the same key against the reopened ledger dedups: no new
+        // event is appended, even though this is a fresh Ledger instance.
+        let retry = reopened
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let retry_id = reopened.post_with_key(retry, key).unwrap();
+        assert_eq!(retry_id, original_id);
+        assert_eq!(reopened.log().len(), 1);
     }
 
     #[test]
