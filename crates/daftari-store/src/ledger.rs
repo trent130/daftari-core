@@ -121,6 +121,14 @@ impl<C: Clock> Ledger<C> {
 
     /// Like [`Ledger::post`], with a client-supplied [`IdempotencyKey`] recorded
     /// alongside the committed entry.
+    ///
+    /// **Identity contract:** deduplication keys on the string alone, never on
+    /// the draft's contents. A second call with a seen key returns the original
+    /// [`EntryId`] even if the draft this time differs — the key is a promise
+    /// "this logical attempt happened once," and payload drift on a retry is
+    /// treated as the same attempt, not validated against the original.
+    /// Callers that need drift detection must compare payloads themselves before
+    /// posting.
     pub fn post_with_key(
         &mut self,
         draft: Draft,
@@ -386,6 +394,29 @@ mod tests {
         assert_eq!(first_id, retry_id);
         // No second event was appended.
         assert_eq!(ledger.log().len(), 1);
+    }
+
+    #[test]
+    fn dedup_returns_the_original_id_even_when_the_retry_payload_differs() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let key = IdempotencyKey::new("mpesa-abc");
+        let first = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let first_id = ledger.post_with_key(first, key.clone()).unwrap();
+        // Same key, deliberately different amount and narration.
+        let drifted = ledger
+            .draft(june15(), "a completely different narration")
+            .debit(till, Money::new(999, kes()))
+            .credit(revenue, Money::new(999, kes()));
+        let retry_id = ledger.post_with_key(drifted, key).unwrap();
+        assert_eq!(first_id, retry_id);
+        assert_eq!(ledger.log().len(), 1);
+        // The committed entry is the original 100, not the drifted 999.
+        assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&100));
     }
 
     #[test]
