@@ -519,6 +519,29 @@ mod tests {
     }
 
     #[test]
+    fn the_same_key_string_in_different_namespaces_does_not_collide() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let first = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let mpesa_id = ledger
+            .post_with_key(first, IdempotencyKey::namespaced("mpesa", "retry-7"))
+            .unwrap();
+        let second = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let stripe_id = ledger
+            .post_with_key(second, IdempotencyKey::namespaced("stripe", "retry-7"))
+            .unwrap();
+        assert_ne!(mpesa_id, stripe_id);
+        assert_eq!(ledger.log().len(), 2);
+    }
+
+    #[test]
     fn distinct_keys_with_identical_payloads_produce_two_events() {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
