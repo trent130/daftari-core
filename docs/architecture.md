@@ -173,3 +173,30 @@ Value dates are independent of recording order. A posting value-dated in the
 future (a post-dated cheque) is invisible to every as-of view until its value
 date arrives, and two ledgers recording the same postings in different orders
 agree on every as-of balance.
+
+## Idempotency contract
+
+`Ledger::post_with_key` accepts a caller-supplied `IdempotencyKey` alongside a
+draft. The contract:
+
+- **Identity is the key alone.** A second post with a seen key returns the
+  original `EntryId` — no new event, no validation of the new draft — even if
+  the draft this time differs from the first. The key means "this logical
+  attempt happened once"; payload drift on a retry is not detected here. A
+  caller that needs drift detection must compare payloads itself before
+  posting.
+- **Distinct keys never collide**, even with byte-identical payloads. Two
+  submissions are the same attempt only if they share a key.
+- **Namespaces scope keys.** `IdempotencyKey::namespaced(source, key)` lets two
+  sources reuse the same key vocabulary independently; an unscoped key
+  (`IdempotencyKey::new`) is its own scope, distinct from any namespaced key of
+  the same string.
+- **Dedup is a silent success**, not an error: a repeated key returns `Ok` with
+  the original id through the same path as a fresh post. `IdempotencyError`
+  exists only for a key that cannot identify anything — currently, an empty key
+  string.
+- **The index survives persistence.** The idempotency key rides on the
+  `EntryPosted` event itself, so saving and loading the log carries it, and
+  `Ledger::from_log` rebuilds the in-memory index by scanning the log once.
+  Replaying the same log any number of times produces the same index — a key
+  is never double-applied.
