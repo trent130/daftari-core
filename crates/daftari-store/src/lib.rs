@@ -12,6 +12,7 @@ mod idempotency;
 mod ids;
 mod ledger;
 mod log;
+mod snapshot;
 mod temporal;
 
 pub use balance::BalanceError;
@@ -21,4 +22,5 @@ pub use idempotency::IdempotencyKey;
 pub use ids::IdGenerator;
 pub use ledger::{Draft, Ledger, LedgerError};
 pub use log::{EventLog, LogError};
+pub use snapshot::Snapshot;
 pub use temporal::RunningPoint;
