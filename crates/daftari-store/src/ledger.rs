@@ -420,6 +420,30 @@ mod tests {
     }
 
     #[test]
+    fn distinct_keys_with_identical_payloads_produce_two_events() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let first = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let first_id = ledger
+            .post_with_key(first, IdempotencyKey::new("key-a"))
+            .unwrap();
+        let second = ledger
+            .draft(june15(), "fee")
+            .debit(till, Money::new(100, kes()))
+            .credit(revenue, Money::new(100, kes()));
+        let second_id = ledger
+            .post_with_key(second, IdempotencyKey::new("key-b"))
+            .unwrap();
+        assert_ne!(first_id, second_id);
+        assert_eq!(ledger.log().len(), 2);
+        assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&200));
+    }
+
+    #[test]
     fn posting_without_a_key_records_none() {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
