@@ -396,13 +396,16 @@ mod tests {
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
         let id = ledger
-            .post_with_key(draft, IdempotencyKey::new("mpesa-abc"))
+            .post_with_key(draft, IdempotencyKey::new("mpesa-abc").unwrap())
             .unwrap();
         assert_eq!(id, EntryId(1));
         let Event::EntryPosted {
             idempotency_key, ..
         } = &ledger.log().iter().next().unwrap().event;
-        assert_eq!(idempotency_key, &Some(IdempotencyKey::new("mpesa-abc")));
+        assert_eq!(
+            idempotency_key,
+            &Some(IdempotencyKey::new("mpesa-abc").unwrap())
+        );
     }
 
     #[test]
@@ -410,7 +413,7 @@ mod tests {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
-        let key = IdempotencyKey::new("mpesa-abc");
+        let key = IdempotencyKey::new("mpesa-abc").unwrap();
         let first = ledger
             .draft(june15(), "fee")
             .debit(till, Money::new(100, kes()))
@@ -431,7 +434,7 @@ mod tests {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
-        let key = IdempotencyKey::new("mpesa-abc");
+        let key = IdempotencyKey::new("mpesa-abc").unwrap();
         let first = ledger
             .draft(june15(), "fee")
             .debit(till, Money::new(100, kes()))
@@ -459,14 +462,17 @@ mod tests {
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
         ledger
-            .post_with_key(draft, IdempotencyKey::new("mpesa-abc"))
+            .post_with_key(draft, IdempotencyKey::new("mpesa-abc").unwrap())
             .unwrap();
         let json = ledger.log().save();
         let restored = EventLog::load(&json).unwrap();
         let Event::EntryPosted {
             idempotency_key, ..
         } = &restored.iter().next().unwrap().event;
-        assert_eq!(idempotency_key, &Some(IdempotencyKey::new("mpesa-abc")));
+        assert_eq!(
+            idempotency_key,
+            &Some(IdempotencyKey::new("mpesa-abc").unwrap())
+        );
     }
 
     #[test]
@@ -474,7 +480,7 @@ mod tests {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
-        let key = IdempotencyKey::new("mpesa-abc");
+        let key = IdempotencyKey::new("mpesa-abc").unwrap();
         assert_eq!(ledger.resolve_key(&key), None);
         let draft = ledger
             .draft(june15(), "fee")
@@ -489,7 +495,7 @@ mod tests {
         let mut ledger = ledger();
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
-        let key = IdempotencyKey::new("mpesa-abc");
+        let key = IdempotencyKey::new("mpesa-abc").unwrap();
         let draft = ledger
             .draft(june15(), "fee")
             .debit(till, Money::new(100, kes()))
@@ -528,14 +534,20 @@ mod tests {
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
         let mpesa_id = ledger
-            .post_with_key(first, IdempotencyKey::namespaced("mpesa", "retry-7"))
+            .post_with_key(
+                first,
+                IdempotencyKey::namespaced("mpesa", "retry-7").unwrap(),
+            )
             .unwrap();
         let second = ledger
             .draft(june15(), "fee")
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
         let stripe_id = ledger
-            .post_with_key(second, IdempotencyKey::namespaced("stripe", "retry-7"))
+            .post_with_key(
+                second,
+                IdempotencyKey::namespaced("stripe", "retry-7").unwrap(),
+            )
             .unwrap();
         assert_ne!(mpesa_id, stripe_id);
         assert_eq!(ledger.log().len(), 2);
@@ -551,14 +563,14 @@ mod tests {
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
         let first_id = ledger
-            .post_with_key(first, IdempotencyKey::new("key-a"))
+            .post_with_key(first, IdempotencyKey::new("key-a").unwrap())
             .unwrap();
         let second = ledger
             .draft(june15(), "fee")
             .debit(till, Money::new(100, kes()))
             .credit(revenue, Money::new(100, kes()));
         let second_id = ledger
-            .post_with_key(second, IdempotencyKey::new("key-b"))
+            .post_with_key(second, IdempotencyKey::new("key-b").unwrap())
             .unwrap();
         assert_ne!(first_id, second_id);
         assert_eq!(ledger.log().len(), 2);
