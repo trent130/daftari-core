@@ -355,6 +355,45 @@ mod tests {
     }
 
     #[test]
+    fn a_post_into_a_closed_period_is_rejected_by_the_guard() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(june()).unwrap();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+        let opening = ledger
+            .draft(d(6, 15), "fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(opening).unwrap();
+
+        let mut locks = LockRegistry::new();
+        close_period(&june(), &calendar, &mut locks, &mut ledger).unwrap();
+
+        // A late entry trying to land back in June is rejected by the guard,
+        // using the same lock the close established.
+        let late = ledger
+            .draft(d(6, 20), "late correction")
+            .debit(till, Money::new(50, kes()))
+            .credit(revenue, Money::new(50, kes()));
+        let err = crate::post_guarded(&calendar, &locks, &mut ledger, late).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::GuardedPostError::Locked(crate::GuardError::PeriodLocked {
+                period: PeriodId(1),
+                ..
+            })
+        ));
+        // Equity is unaffected by the rejected attempt.
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&kes()),
+            Some(&1_000)
+        );
+    }
+
+    #[test]
     fn close_period_failure_leaves_the_period_unlocked() {
         let calendar = FiscalCalendar::new();
         let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
