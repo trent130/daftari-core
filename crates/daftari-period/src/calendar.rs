@@ -79,6 +79,17 @@ impl FiscalCalendar {
     pub fn period_for(&self, date: Date) -> Option<&Period> {
         self.periods.iter().find(|p| p.contains(date))
     }
+
+    /// Returns every period whose span intersects `from..=to` (inclusive at
+    /// both ends), in start-date order. A period is included as soon as it
+    /// overlaps the range at all — a partial overlap at either edge still
+    /// counts.
+    pub fn periods_in_range(&self, from: Date, to: Date) -> Vec<&Period> {
+        self.periods
+            .iter()
+            .filter(|p| p.start() <= to && from <= p.end())
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -173,6 +184,47 @@ mod tests {
         calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
         calendar.insert(period(2, (7, 15), (7, 31))).unwrap();
         assert!(calendar.period_for(d(7, 5)).is_none());
+    }
+
+    #[test]
+    fn periods_in_range_returns_a_single_fully_contained_period() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (7, 1), (7, 31))).unwrap();
+        let found = calendar.periods_in_range(d(6, 10), d(6, 20));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id(), PeriodId(1));
+    }
+
+    #[test]
+    fn periods_in_range_returns_every_period_the_window_spans() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (7, 1), (7, 31))).unwrap();
+        calendar.insert(period(3, (8, 1), (8, 31))).unwrap();
+        let found = calendar.periods_in_range(d(6, 15), d(8, 15));
+        let ids: Vec<PeriodId> = found.iter().map(|p| p.id()).collect();
+        assert_eq!(ids, [PeriodId(1), PeriodId(2), PeriodId(3)]);
+    }
+
+    #[test]
+    fn periods_in_range_includes_a_period_only_partially_overlapped_at_the_edge() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (7, 1), (7, 31))).unwrap();
+        // Window starts mid-June, ends mid-July: both periods partially
+        // overlap and both must be returned.
+        let found = calendar.periods_in_range(d(6, 20), d(7, 10));
+        let ids: Vec<PeriodId> = found.iter().map(|p| p.id()).collect();
+        assert_eq!(ids, [PeriodId(1), PeriodId(2)]);
+    }
+
+    #[test]
+    fn periods_in_range_over_a_gap_with_no_periods_is_empty() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (8, 1), (8, 31))).unwrap();
+        assert!(calendar.periods_in_range(d(7, 1), d(7, 31)).is_empty());
     }
 
     #[test]
