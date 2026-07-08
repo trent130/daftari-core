@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use thiserror::Error;
 
-use daftari_core::Date;
+use daftari_core::{AccountId, Date};
 
 use crate::period::{Period, PeriodId};
 
@@ -33,6 +33,7 @@ pub enum CalendarError {
 #[derive(Debug, Default)]
 pub struct FiscalCalendar {
     periods: Vec<Period>,
+    retained_earnings: Option<AccountId>,
 }
 
 impl FiscalCalendar {
@@ -117,6 +118,18 @@ impl FiscalCalendar {
     /// pass the resulting date in. Deterministic for a fixed `now`.
     pub fn current_period(&self, now: Date) -> Option<&Period> {
         self.period_for(now)
+    }
+
+    /// Configures the account that closing entries roll net revenue and
+    /// expense into. Required before [`crate::closing_entry_for`] can be
+    /// called; see [`crate::ClosingError::MissingRetainedEarnings`].
+    pub fn set_retained_earnings(&mut self, account: AccountId) {
+        self.retained_earnings = Some(account);
+    }
+
+    /// Returns the configured retained-earnings account, if any.
+    pub fn retained_earnings(&self) -> Option<AccountId> {
+        self.retained_earnings
     }
 
     pub fn from_json(json: &str) -> Result<Self, CalendarError> {
@@ -315,6 +328,22 @@ mod tests {
         let mut calendar = FiscalCalendar::new();
         calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
         assert!(calendar.current_period(d(12, 25)).is_none());
+    }
+
+    #[test]
+    fn a_fresh_calendar_has_no_retained_earnings_account() {
+        let calendar = FiscalCalendar::new();
+        assert_eq!(calendar.retained_earnings(), None);
+    }
+
+    #[test]
+    fn set_retained_earnings_is_readable_back() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.set_retained_earnings(daftari_core::AccountId(42));
+        assert_eq!(
+            calendar.retained_earnings(),
+            Some(daftari_core::AccountId(42))
+        );
     }
 
     #[test]
