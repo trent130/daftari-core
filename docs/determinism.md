@@ -36,3 +36,34 @@ id stream depends only on the sequence of successful posts.
 sequence numbers are exactly `0, 1, 2, …` and rejects gapped or reordered
 files. A saved-then-loaded log is indistinguishable from the original: same
 seqs, same timestamps, same events, and therefore the same derived state.
+
+## Snapshots and replay
+
+A `Snapshot` captures every account's **raw** balance and the idempotency index
+at a specific log position (`at_seq`), taken via `Ledger::take_snapshot`.
+Balances are stored raw, not normal-signed: signing happens once, at query
+time, identically whether or not a ledger was restored from a snapshot.
+
+Restoring (`Snapshot::restore_into`) builds a ledger whose log is empty but
+whose balance queries start from the snapshot's numbers rather than zero.
+`Ledger::replay_tail` then appends events whose original sequence number is
+`>= at_seq` from a source log, bringing the restored ledger to the same
+balances, zero-sum state, and idempotency index as a full replay from the
+beginning. `replay_tail` is resumable: calling it more than once with
+overlapping sources never double-applies an event, because the ledger tracks
+the highest original sequence number already folded in.
+
+**What snapshot-plus-tail does *not* preserve:** re-appended tail events get
+fresh sequence numbers in the restored log (starting from zero), not their
+original ones, and date-scoped temporal queries (`raw_balances_as_of`,
+`running_balance`, …) only see postings that are actually present as log
+events — which, after a restore, means only the tail. A restored ledger can
+correctly answer "what happened in the tail's date range" but cannot answer
+as-of questions for dates before the snapshot without the original full log.
+Systems that need arbitrary historical as-of queries after a restore should
+keep the full log, using snapshots purely as a performance shortcut for
+current-state balance queries.
+
+`best_snapshot_for` picks the snapshot with the highest `at_seq` not exceeding
+a target sequence from a set of candidates, minimizing the tail a restore has
+to replay.
