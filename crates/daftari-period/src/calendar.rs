@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use daftari_core::Date;
+
 use crate::period::{Period, PeriodId};
 
 /// Error produced when inserting into a [`FiscalCalendar`].
@@ -70,6 +72,13 @@ impl FiscalCalendar {
     pub fn is_empty(&self) -> bool {
         self.periods.is_empty()
     }
+
+    /// Returns the period containing `date`, if any. Since periods never
+    /// overlap, at most one can contain a given date; a date in a gap between
+    /// periods returns `None`.
+    pub fn period_for(&self, date: Date) -> Option<&Period> {
+        self.periods.iter().find(|p| p.contains(date))
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +148,31 @@ mod tests {
         calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
         let err = calendar.insert(period(1, (8, 1), (8, 31))).unwrap_err();
         assert_eq!(err, CalendarError::DuplicateId(PeriodId(1)));
+    }
+
+    #[test]
+    fn period_for_finds_the_period_containing_a_mid_range_date() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (7, 1), (7, 31))).unwrap();
+        let found = calendar.period_for(d(6, 15)).unwrap();
+        assert_eq!(found.id(), PeriodId(1));
+    }
+
+    #[test]
+    fn period_for_is_inclusive_on_both_boundary_days() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        assert_eq!(calendar.period_for(d(6, 1)).unwrap().id(), PeriodId(1));
+        assert_eq!(calendar.period_for(d(6, 30)).unwrap().id(), PeriodId(1));
+    }
+
+    #[test]
+    fn period_for_a_date_in_a_gap_is_none() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (7, 15), (7, 31))).unwrap();
+        assert!(calendar.period_for(d(7, 5)).is_none());
     }
 
     #[test]
