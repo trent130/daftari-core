@@ -4,6 +4,8 @@
 //! ordered, non-overlapping set of them and answers "which period does this
 //! date belong to."
 
+mod calendar;
 mod period;
 
+pub use calendar::{CalendarError, FiscalCalendar};
 pub use period::{InvertedPeriod, Period, PeriodId};

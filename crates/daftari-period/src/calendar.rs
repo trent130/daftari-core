@@ -1,0 +1,150 @@
+use thiserror::Error;
+
+use crate::period::{Period, PeriodId};
+
+/// Error produced when inserting into a [`FiscalCalendar`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum CalendarError {
+    /// The new period's span overlaps an existing period's span.
+    #[error("period {new:?} overlaps existing period {existing:?}")]
+    Overlap {
+        /// The id of the period being inserted.
+        new: PeriodId,
+        /// The id of the existing period it overlaps.
+        existing: PeriodId,
+    },
+    /// A period with this id is already registered.
+    #[error("duplicate period id {0:?}")]
+    DuplicateId(PeriodId),
+}
+
+/// An ordered, non-overlapping set of fiscal periods.
+///
+/// Periods are kept sorted by start date. Gaps between periods are permitted —
+/// a calendar need not cover every date — but two periods may never share a
+/// date; that is checked at insertion, not resolved arbitrarily by whichever
+/// is inserted first.
+#[derive(Debug, Default)]
+pub struct FiscalCalendar {
+    periods: Vec<Period>,
+}
+
+impl FiscalCalendar {
+    /// Returns an empty calendar.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Inserts `period`, keeping the calendar sorted by start date. Rejects a
+    /// duplicate id or any overlap with an existing period's inclusive span.
+    pub fn insert(&mut self, period: Period) -> Result<(), CalendarError> {
+        if self.periods.iter().any(|p| p.id() == period.id()) {
+            return Err(CalendarError::DuplicateId(period.id()));
+        }
+        if let Some(existing) = self
+            .periods
+            .iter()
+            .find(|p| p.start() <= period.end() && period.start() <= p.end())
+        {
+            return Err(CalendarError::Overlap {
+                new: period.id(),
+                existing: existing.id(),
+            });
+        }
+        let insert_at = self.periods.partition_point(|p| p.start() < period.start());
+        self.periods.insert(insert_at, period);
+        Ok(())
+    }
+
+    /// Iterates every period in start-date order.
+    pub fn periods(&self) -> impl Iterator<Item = &Period> {
+        self.periods.iter()
+    }
+
+    /// Returns the number of periods in the calendar.
+    pub fn len(&self) -> usize {
+        self.periods.len()
+    }
+
+    /// Returns true when the calendar has no periods.
+    pub fn is_empty(&self) -> bool {
+        self.periods.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use daftari_core::Date;
+
+    fn d(month: u8, day: u8) -> Date {
+        Date::new(2024, month, day).unwrap()
+    }
+
+    fn period(id: u64, start: (u8, u8), end: (u8, u8)) -> Period {
+        Period::new(
+            PeriodId(id),
+            d(start.0, start.1),
+            d(end.0, end.1),
+            format!("period-{id}"),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn periods_are_kept_in_start_date_order_regardless_of_insertion_order() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(2, (7, 1), (7, 31))).unwrap();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(3, (8, 1), (8, 31))).unwrap();
+        let ids: Vec<PeriodId> = calendar.periods().map(|p| p.id()).collect();
+        assert_eq!(ids, [PeriodId(1), PeriodId(2), PeriodId(3)]);
+    }
+
+    #[test]
+    fn overlapping_periods_are_rejected() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        let err = calendar.insert(period(2, (6, 15), (7, 15))).unwrap_err();
+        assert_eq!(
+            err,
+            CalendarError::Overlap {
+                new: PeriodId(2),
+                existing: PeriodId(1),
+            }
+        );
+    }
+
+    #[test]
+    fn a_shared_boundary_day_counts_as_an_overlap() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        // Starting exactly on the previous period's end date overlaps by one day.
+        let err = calendar.insert(period(2, (6, 30), (7, 31))).unwrap_err();
+        assert!(matches!(err, CalendarError::Overlap { .. }));
+    }
+
+    #[test]
+    fn a_gap_between_periods_is_permitted() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        // July 1-14 is a gap; the next period starts on the 15th.
+        assert!(calendar.insert(period(2, (7, 15), (7, 31))).is_ok());
+        assert_eq!(calendar.len(), 2);
+    }
+
+    #[test]
+    fn a_duplicate_id_is_rejected_even_with_a_disjoint_span() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        let err = calendar.insert(period(1, (8, 1), (8, 31))).unwrap_err();
+        assert_eq!(err, CalendarError::DuplicateId(PeriodId(1)));
+    }
+
+    #[test]
+    fn a_new_calendar_is_empty() {
+        let calendar = FiscalCalendar::new();
+        assert!(calendar.is_empty());
+        assert_eq!(calendar.len(), 0);
+    }
+}
