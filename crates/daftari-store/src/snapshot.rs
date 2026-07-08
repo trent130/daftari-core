@@ -208,6 +208,48 @@ mod tests {
     }
 
     #[test]
+    fn calling_replay_tail_twice_does_not_double_apply_events() {
+        use crate::clock::VirtualClock;
+        use crate::ids::IdGenerator;
+        use daftari_core::{ChartOfAccounts, Date, Money, Timestamp};
+
+        let kes = Currency::new("KES", 2).unwrap();
+        let chart_for =
+            || ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let mut full = Ledger::new(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        let till = full.chart().get_by_code("1010").unwrap().id();
+        let revenue = full.chart().get_by_code("4000").unwrap().id();
+        for amount in [100, 200, 300] {
+            let draft = full
+                .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+                .debit(till, Money::new(amount, kes))
+                .credit(revenue, Money::new(amount, kes));
+            full.post(draft).unwrap();
+        }
+        let snapshot_of_nothing = Snapshot {
+            at_seq: 0,
+            balances: BTreeMap::new(),
+            idempotency_index: Vec::new(),
+        };
+        let mut restored = snapshot_of_nothing.restore_into(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        restored.replay_tail(full.log());
+        let after_first = restored.normal_balances(till).unwrap();
+        assert_eq!(restored.log().len(), 3);
+        // A second call with the same source must be a no-op.
+        restored.replay_tail(full.log());
+        assert_eq!(restored.log().len(), 3);
+        assert_eq!(restored.normal_balances(till).unwrap(), after_first);
+    }
+
+    #[test]
     fn take_snapshot_matches_live_balances_at_the_head_sequence() {
         use crate::clock::VirtualClock;
         use crate::ids::IdGenerator;

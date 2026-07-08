@@ -93,6 +93,10 @@ pub struct Ledger<C: Clock> {
     /// The log position a restored snapshot represents, when `restored_balances`
     /// is set.
     restored_at_seq: u64,
+    /// The original sequence number up to which `replay_tail` has already
+    /// applied events, so a second call resumes rather than re-applying events
+    /// already folded in. `None` means no tail has been replayed yet.
+    tail_applied_through: Option<u64>,
 }
 
 impl<C: Clock> Ledger<C> {
@@ -106,6 +110,7 @@ impl<C: Clock> Ledger<C> {
             idempotency_index: BTreeMap::new(),
             restored_balances: None,
             restored_at_seq: 0,
+            tail_applied_through: None,
         }
     }
 
@@ -133,6 +138,7 @@ impl<C: Clock> Ledger<C> {
             idempotency_index,
             restored_balances: None,
             restored_at_seq: 0,
+            tail_applied_through: None,
         }
     }
 
@@ -313,17 +319,25 @@ impl<C: Clock> Ledger<C> {
     /// `>= restored_at_seq()` — the tail of history not reflected in this
     /// ledger's restored balances — appending each into this ledger's own log.
     ///
+    /// The snapshot's `at_seq` always lands on an entry boundary, since every
+    /// event is exactly one journal entry: there is no such thing as "halfway
+    /// through" an entry in the log. Calling this method more than once with
+    /// overlapping or identical sources is safe — it resumes from the highest
+    /// original sequence number already applied rather than re-applying events,
+    /// so the tail is never double-counted.
+    ///
     /// Events are re-appended through this ledger's own clock, so their
     /// sequence numbers in the *restored* log start fresh from zero rather than
     /// continuing the original numbering; only the restored balances plus this
     /// tail are needed to reconstruct correct account balances and the
-    /// idempotency index; date-scoped temporal queries (as-of, running
+    /// idempotency index. Date-scoped temporal queries (as-of, running
     /// balance) only see postings in the tail, since pre-snapshot postings are
-    /// not replayed as individual dated events. `source` is typically the
-    /// original ledger's own log at a point in time.
+    /// not replayed as individual dated events.
     pub fn replay_tail(&mut self, source: &EventLog) {
+        let floor = self.tail_applied_through.unwrap_or(self.restored_at_seq);
+        let mut highest_applied = self.tail_applied_through;
         for sequenced in source.iter() {
-            if sequenced.seq < self.restored_at_seq {
+            if sequenced.seq < floor {
                 continue;
             }
             let Event::EntryPosted {
@@ -334,6 +348,10 @@ impl<C: Clock> Ledger<C> {
                 self.idempotency_index.insert(key.clone(), entry.id());
             }
             self.log.append(sequenced.event.clone(), &self.clock);
+            highest_applied = Some(sequenced.seq + 1);
+        }
+        if let Some(through) = highest_applied {
+            self.tail_applied_through = Some(through);
         }
     }
 }
