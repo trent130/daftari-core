@@ -273,6 +273,52 @@ mod tests {
     }
 
     #[test]
+    fn closing_balances_each_currency_independently() {
+        let mut calendar = FiscalCalendar::new();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let usd_account = ledger.chart().get_by_code("1020").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+        let usd = daftari_core::Currency::new("USD", 2).unwrap();
+
+        let kes_fee = ledger
+            .draft(d(6, 10), "kes fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(kes_fee).unwrap();
+        let usd_fee = ledger
+            .draft(d(6, 12), "usd fee")
+            .debit(usd_account, Money::new(300, usd))
+            .credit(revenue, Money::new(300, usd));
+        ledger.post(usd_fee).unwrap();
+
+        let closing = closing_entry_for(&june(), &calendar, &ledger).unwrap();
+        ledger.post(closing).unwrap();
+
+        // Each currency zeroes and rolls up independently; neither leaks into
+        // the other.
+        assert_eq!(
+            ledger.raw_balances_as_of(revenue, d(6, 30)).get(&kes()),
+            Some(&0)
+        );
+        assert_eq!(
+            ledger.raw_balances_as_of(revenue, d(6, 30)).get(&usd),
+            Some(&0)
+        );
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&kes()),
+            Some(&1_000)
+        );
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&usd),
+            Some(&300)
+        );
+        assert!(ledger.is_zero_sum());
+    }
+
+    #[test]
     fn an_account_with_no_movement_in_the_period_produces_no_legs_for_it() {
         let mut calendar = FiscalCalendar::new();
         let ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
