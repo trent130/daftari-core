@@ -12,6 +12,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "daftari-period"
+version = "0.1.0"
+dependencies = [
+ "daftari-core",
+ "daftari-store",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "daftari-store"
 version = "0.1.0"
 dependencies = [

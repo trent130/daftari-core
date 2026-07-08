@@ -1,0 +1,9 @@
+//! Fiscal calendar and period management for daftari.
+//!
+//! A `Period` is a named, inclusive span of dates; a `FiscalCalendar` holds an
+//! ordered, non-overlapping set of them and answers "which period does this
+//! date belong to."
+
+mod period;
+
+pub use period::{InvertedPeriod, Period, PeriodId};
