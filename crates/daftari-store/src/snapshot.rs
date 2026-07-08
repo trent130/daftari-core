@@ -22,7 +22,13 @@ pub struct Snapshot {
     /// `idempotency_index`; events with `seq > at_seq` are the tail still to
     /// replay.
     pub at_seq: u64,
-    /// Every account's normal balance, per currency, at `at_seq`.
+    /// Every account's **raw** balance (Σ debits − Σ credits, unsigned by
+    /// account type), per currency, at `at_seq`.
+    ///
+    /// Raw rather than normal-signed: a ledger restored from this snapshot
+    /// folds the tail log on top of these numbers via `raw_balances`, and
+    /// signing must happen exactly once, at query time, identically for
+    /// restored and non-restored ledgers.
     ///
     /// Stored as `(Currency, i128)` pairs rather than a nested map: JSON object
     /// keys must be strings, and `Currency` is a compound type, so a
@@ -67,10 +73,14 @@ impl<C: Clock> Ledger<C> {
     /// position zero before anything has been appended.
     pub fn take_snapshot(&self) -> Snapshot {
         let at_seq = self.log().head_seq().map_or(0, |seq| seq + 1);
+        // Raw balances, not normal-signed ones: the offset that a restored
+        // ledger folds the tail log on top of must be in the same "raw" terms
+        // as every other posting, so signing happens once, at query time, the
+        // same way for restored and non-restored ledgers alike.
         let balances = self
-            .all_balances()
-            .into_iter()
-            .map(|(id, per_currency)| (id, per_currency.into_iter().collect()))
+            .chart()
+            .account_ids()
+            .map(|id| (id, self.raw_balances(id).into_iter().collect()))
             .collect();
         let idempotency_index = self.idempotency_index_entries();
         Snapshot {
@@ -138,6 +148,63 @@ mod tests {
             Some(EntryId(1))
         );
         assert_eq!(restored.restored_at_seq(), 1);
+    }
+
+    #[test]
+    fn snapshot_plus_tail_matches_a_full_replay() {
+        use crate::clock::VirtualClock;
+        use crate::ids::IdGenerator;
+        use daftari_core::{ChartOfAccounts, Date, Money, Timestamp};
+
+        let kes = Currency::new("KES", 2).unwrap();
+        let chart_for =
+            || ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+
+        // Build the full history in one ledger.
+        let mut full = Ledger::new(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        let till = full.chart().get_by_code("1010").unwrap().id();
+        let revenue = full.chart().get_by_code("4000").unwrap().id();
+        for amount in [100, 200, 300, 400] {
+            let draft = full
+                .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+                .debit(till, Money::new(amount, kes))
+                .credit(revenue, Money::new(amount, kes));
+            full.post(draft).unwrap();
+        }
+
+        // Snapshot after the first two entries, using a second ledger built the
+        // same way up to that point.
+        let mut prefix = Ledger::new(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        for amount in [100, 200] {
+            let draft = prefix
+                .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+                .debit(till, Money::new(amount, kes))
+                .credit(revenue, Money::new(amount, kes));
+            prefix.post(draft).unwrap();
+        }
+        let snapshot = prefix.take_snapshot();
+
+        let mut restored = snapshot.restore_into(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(3),
+        );
+        restored.replay_tail(full.log());
+
+        assert_eq!(
+            restored.normal_balances(till).unwrap(),
+            full.normal_balances(till).unwrap()
+        );
+        assert_eq!(restored.is_zero_sum(), full.is_zero_sum());
+        assert!(restored.is_zero_sum());
     }
 
     #[test]

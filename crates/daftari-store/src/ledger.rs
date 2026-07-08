@@ -308,6 +308,34 @@ impl<C: Clock> Ledger<C> {
     pub fn restored_at_seq(&self) -> u64 {
         self.restored_at_seq
     }
+
+    /// Replays every event from `source` whose original sequence number is
+    /// `>= restored_at_seq()` — the tail of history not reflected in this
+    /// ledger's restored balances — appending each into this ledger's own log.
+    ///
+    /// Events are re-appended through this ledger's own clock, so their
+    /// sequence numbers in the *restored* log start fresh from zero rather than
+    /// continuing the original numbering; only the restored balances plus this
+    /// tail are needed to reconstruct correct account balances and the
+    /// idempotency index; date-scoped temporal queries (as-of, running
+    /// balance) only see postings in the tail, since pre-snapshot postings are
+    /// not replayed as individual dated events. `source` is typically the
+    /// original ledger's own log at a point in time.
+    pub fn replay_tail(&mut self, source: &EventLog) {
+        for sequenced in source.iter() {
+            if sequenced.seq < self.restored_at_seq {
+                continue;
+            }
+            let Event::EntryPosted {
+                entry,
+                idempotency_key,
+            } = &sequenced.event;
+            if let Some(key) = idempotency_key {
+                self.idempotency_index.insert(key.clone(), entry.id());
+            }
+            self.log.append(sequenced.event.clone(), &self.clock);
+        }
+    }
 }
 
 #[cfg(test)]
