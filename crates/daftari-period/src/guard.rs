@@ -135,6 +135,49 @@ mod tests {
     }
 
     #[test]
+    fn an_open_entry_date_does_not_shield_a_back_dated_locked_leg() {
+        // The entry's own date is in July (open), but one leg is back-dated
+        // into locked June via debit_on. The guard must catch it by inspecting
+        // each leg's own effective date, not just the entry's.
+        let calendar = calendar_with_june();
+        let mut locks = LockRegistry::new();
+        locks.lock(PeriodId(1));
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(d(7, 5), "cheque clearing back into june")
+            .debit_on(till, Money::new(100, kes()), d(6, 20))
+            .credit(revenue, Money::new(100, kes()));
+        let err = post_guarded(&calendar, &locks, &mut ledger, draft).unwrap_err();
+        assert_eq!(
+            err,
+            GuardedPostError::Locked(GuardError::PeriodLocked {
+                date: d(6, 20),
+                period: PeriodId(1),
+            })
+        );
+        assert!(ledger.log().is_empty());
+    }
+
+    #[test]
+    fn every_leg_is_checked_not_only_the_first() {
+        // The first leg is fine; the second (credit) leg is the one back-dated
+        // into the locked period.
+        let calendar = calendar_with_june();
+        let mut locks = LockRegistry::new();
+        locks.lock(PeriodId(1));
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(d(7, 5), "second leg back-dated")
+            .debit(till, Money::new(100, kes()))
+            .credit_on(revenue, Money::new(100, kes()), d(6, 20));
+        assert!(post_guarded(&calendar, &locks, &mut ledger, draft).is_err());
+    }
+
+    #[test]
     fn a_date_outside_the_calendar_is_never_locked() {
         let calendar = calendar_with_june();
         let mut locks = LockRegistry::new();
