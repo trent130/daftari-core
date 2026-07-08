@@ -200,3 +200,52 @@ draft. The contract:
   `Ledger::from_log` rebuilds the in-memory index by scanning the log once.
   Replaying the same log any number of times produces the same index — a key
   is never double-applied.
+# Fiscal periods
+
+## Boundary inclusivity
+
+**Stated once:** a `Period`'s end date is inclusive. `start..=end` contains both
+endpoints. This matches the convention used throughout `daftari-store` for
+as-of balances and date ranges — a date that "belongs to" a period is never
+ambiguous at the edges, and the same mental model (`<=` on both sides) applies
+everywhere in the codebase.
+
+`FiscalCalendar` holds an ordered, non-overlapping set of periods. Two periods
+sharing even one boundary day are rejected as an overlap at insertion time —
+there is no arbitrary "first inserted wins" resolution. Gaps between periods
+are permitted; a calendar need not cover every date. `is_contiguous` checks
+the stronger property that consecutive periods have no gap either, which every
+calendar produced by `monthly_periods` or `fiscal_year_periods` satisfies by
+construction.
+
+## Generation
+
+- `monthly_periods(year, first_id)` produces twelve calendar-month periods,
+  correctly sized for leap years via the standard Gregorian leap rule (`year %
+  4 == 0 && year % 100 != 0` or `year % 400 == 0`).
+- `fiscal_year_periods(start_year, start_month, first_id)` produces twelve
+  periods starting at any calendar month, wrapping into `start_year + 1`
+  whenever `start_month != 1`. Each period's label uses its own calendar year,
+  not the fiscal year — a March-ending fiscal year that started in April 2024
+  labels its last period "March 2025".
+
+## Lookup
+
+`period_for(date)` and its alias `current_period(now)` return the (at most
+one, by the non-overlap invariant) period containing a date, or `None` when
+the date falls in a gap. `periods_in_range(from, to)` returns every period
+whose span intersects an inclusive window, including periods only partially
+overlapped at either edge.
+
+`current_period` takes `now: Date` as a plain parameter rather than reading a
+clock itself: the period crate has no dependency on how "now" is determined,
+so callers resolve today's date from their own clock (e.g.
+`daftari-store`'s `Clock` trait) and pass it in. The result is deterministic
+for any fixed date.
+
+## Loading
+
+`FiscalCalendar::from_json` parses a JSON array of periods and inserts them in
+file order, applying the same overlap and duplicate-id checks as manual
+insertion. A malformed or overlapping fixture leaves no partial calendar: the
+call either fully succeeds or returns an error.
