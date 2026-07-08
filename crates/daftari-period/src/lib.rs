@@ -6,10 +6,12 @@
 
 mod calendar;
 mod generate;
+mod guard;
 mod lock;
 mod period;
 
 pub use calendar::{CalendarError, FiscalCalendar};
 pub use generate::{fiscal_year_periods, monthly_periods};
+pub use guard::{check_lock, post_guarded, GuardError, GuardedPostError};
 pub use lock::LockRegistry;
 pub use period::{InvertedPeriod, Period, PeriodId};

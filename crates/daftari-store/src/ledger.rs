@@ -73,6 +73,18 @@ impl Draft {
         });
         self
     }
+
+    /// Returns the effective value date of every leg added so far, resolving
+    /// each leg's own override against the draft's entry-level date — the same
+    /// resolution `post` applies at commit time. Read-only inspection meant for
+    /// pre-post validation (for example, checking postings against locked
+    /// fiscal periods) without needing to post first.
+    pub fn leg_value_dates(&self) -> Vec<Date> {
+        self.legs
+            .iter()
+            .map(|leg| leg.value_date.unwrap_or(self.value_date))
+            .collect()
+    }
 }
 
 /// The write-side facade: a chart of accounts, an append-only event log, and the
@@ -705,6 +717,19 @@ mod tests {
             idempotency_key, ..
         } = &ledger.log().iter().next().unwrap().event;
         assert_eq!(idempotency_key, &None);
+    }
+
+    #[test]
+    fn leg_value_dates_resolves_defaults_and_overrides() {
+        let ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let cleared = Date::new(2024, 6, 17).unwrap();
+        let draft = ledger
+            .draft(june15(), "cheque")
+            .debit_on(till, Money::new(100, kes()), cleared)
+            .credit(revenue, Money::new(100, kes()));
+        assert_eq!(draft.leg_value_dates(), vec![cleared, june15()]);
     }
 
     #[test]
