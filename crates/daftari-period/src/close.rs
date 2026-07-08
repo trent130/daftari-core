@@ -306,6 +306,55 @@ mod tests {
     }
 
     #[test]
+    fn revenue_and_expense_read_zero_after_close_and_prior_periods_are_untouched() {
+        let mut calendar = FiscalCalendar::new();
+        let may = Period::new(PeriodId(2), d(5, 1), d(5, 31), "May 2024").unwrap();
+        calendar.insert(may.clone()).unwrap();
+        calendar.insert(june()).unwrap();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+
+        // May is closed first, rolling 500 into equity.
+        let may_fee = ledger
+            .draft(d(5, 15), "may fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        ledger.post(may_fee).unwrap();
+        let mut locks = LockRegistry::new();
+        close_period(&may, &calendar, &mut locks, &mut ledger).unwrap();
+        let equity_after_may = ledger.normal_balances(equity).unwrap();
+        assert_eq!(equity_after_may.get(&kes()), Some(&500));
+
+        // June has its own revenue; pre-close it reads nonzero.
+        let june_fee = ledger
+            .draft(d(6, 15), "june fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(june_fee).unwrap();
+        let pre_close_movement = ledger.balance_between(revenue, d(6, 1), d(6, 30)).unwrap();
+        assert_eq!(pre_close_movement.get(&kes()), Some(&1_000));
+
+        close_period(&june(), &calendar, &mut locks, &mut ledger).unwrap();
+
+        // Post-close: June's movement nets to zero.
+        let post_close_movement = ledger.balance_between(revenue, d(6, 1), d(6, 30)).unwrap();
+        assert!(post_close_movement.get(&kes()).copied().unwrap_or(0) == 0);
+
+        // May's already-closed balance is completely untouched by June's close.
+        assert_eq!(
+            ledger.balance_between(revenue, d(5, 1), d(5, 31)).unwrap(),
+            std::collections::BTreeMap::new()
+        );
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&kes()),
+            Some(&1_500)
+        );
+    }
+
+    #[test]
     fn close_period_failure_leaves_the_period_unlocked() {
         let calendar = FiscalCalendar::new();
         let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
