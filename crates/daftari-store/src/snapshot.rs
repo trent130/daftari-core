@@ -2,12 +2,22 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use thiserror::Error;
+
 use daftari_core::{AccountId, ChartOfAccounts, Currency, EntryId};
 
 use crate::clock::Clock;
 use crate::idempotency::IdempotencyKey;
 use crate::ids::IdGenerator;
 use crate::ledger::Ledger;
+
+/// Errors produced when persisting or restoring a [`Snapshot`].
+#[derive(Debug, Error)]
+pub enum SnapshotError {
+    /// The serialized form could not be parsed as a snapshot.
+    #[error("malformed snapshot: {0}")]
+    Malformed(String),
+}
 
 /// A point-in-time capture of derived ledger state: every account's normal
 /// balance and the idempotency index, both as of a specific log position.
@@ -42,6 +52,16 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Serializes the snapshot to JSON.
+    pub fn save(&self) -> String {
+        serde_json::to_string_pretty(self).expect("snapshot always serializes")
+    }
+
+    /// Restores a snapshot from [`Snapshot::save`] output.
+    pub fn load(json: &str) -> Result<Self, SnapshotError> {
+        serde_json::from_str(json).map_err(|e| SnapshotError::Malformed(e.to_string()))
+    }
+
     /// Rebuilds a [`Ledger`] positioned entirely from this snapshot: the log is
     /// empty, but balances and the idempotency index are as they were at
     /// `at_seq`. This is a standalone reconstruction with **no tail** — callers
@@ -290,6 +310,29 @@ mod tests {
         let snapshot = ledger.take_snapshot();
         assert_eq!(snapshot.at_seq, 0);
         assert!(snapshot.idempotency_index.is_empty());
+    }
+
+    #[test]
+    fn save_then_load_reproduces_the_snapshot_exactly() {
+        let mut balances = BTreeMap::new();
+        balances.insert(
+            AccountId(2),
+            vec![(daftari_core::Currency::new("USD", 2).unwrap(), -1_200i128)],
+        );
+        let idempotency_index = vec![(IdempotencyKey::new("req-9").unwrap(), EntryId(9))];
+        let original = Snapshot {
+            at_seq: 12,
+            balances,
+            idempotency_index,
+        };
+        let restored = Snapshot::load(&original.save()).unwrap();
+        assert_eq!(restored, original);
+    }
+
+    #[test]
+    fn load_rejects_json_that_is_not_a_snapshot() {
+        assert!(Snapshot::load("not json").is_err());
+        assert!(Snapshot::load("42").is_err());
     }
 
     #[test]

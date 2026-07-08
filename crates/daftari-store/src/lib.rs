@@ -22,5 +22,5 @@ pub use idempotency::IdempotencyKey;
 pub use ids::IdGenerator;
 pub use ledger::{Draft, Ledger, LedgerError};
 pub use log::{EventLog, LogError};
-pub use snapshot::Snapshot;
+pub use snapshot::{Snapshot, SnapshotError};
 pub use temporal::RunningPoint;
