@@ -51,6 +51,18 @@ pub struct Snapshot {
     pub idempotency_index: Vec<(IdempotencyKey, EntryId)>,
 }
 
+/// Selects the snapshot with the highest `at_seq` that does not exceed
+/// `target`, from a set of candidates. Picking the highest such snapshot
+/// minimises the tail that must be replayed to reach `target`. Returns `None`
+/// when every candidate's `at_seq` exceeds `target` (or `candidates` is
+/// empty) — there is nothing usable to restore from.
+pub fn best_snapshot_for(candidates: &[Snapshot], target: u64) -> Option<&Snapshot> {
+    candidates
+        .iter()
+        .filter(|snapshot| snapshot.at_seq <= target)
+        .max_by_key(|snapshot| snapshot.at_seq)
+}
+
 impl Snapshot {
     /// Serializes the snapshot to JSON.
     pub fn save(&self) -> String {
@@ -327,6 +339,35 @@ mod tests {
         };
         let restored = Snapshot::load(&original.save()).unwrap();
         assert_eq!(restored, original);
+    }
+
+    #[test]
+    fn best_snapshot_picks_the_highest_at_seq_not_exceeding_the_target() {
+        let low = Snapshot {
+            at_seq: 2,
+            balances: BTreeMap::new(),
+            idempotency_index: Vec::new(),
+        };
+        let mid = Snapshot {
+            at_seq: 5,
+            balances: BTreeMap::new(),
+            idempotency_index: Vec::new(),
+        };
+        let high = Snapshot {
+            at_seq: 9,
+            balances: BTreeMap::new(),
+            idempotency_index: Vec::new(),
+        };
+        let candidates = [low.clone(), high.clone(), mid.clone()];
+        assert_eq!(best_snapshot_for(&candidates, 5), Some(&mid));
+        assert_eq!(best_snapshot_for(&candidates, 8), Some(&mid));
+        assert_eq!(best_snapshot_for(&candidates, 100), Some(&high));
+        assert_eq!(best_snapshot_for(&candidates, 1), None);
+    }
+
+    #[test]
+    fn best_snapshot_of_an_empty_candidate_set_is_none() {
+        assert_eq!(best_snapshot_for(&[], 100), None);
     }
 
     #[test]
