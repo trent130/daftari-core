@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use daftari_core::{
-    AccountId, ChartOfAccounts, Date, Direction, EntryError, EntryId, JournalEntry, Money,
+    AccountId, ChartOfAccounts, Currency, Date, Direction, EntryError, EntryId, JournalEntry, Money,
 };
 
 use std::collections::BTreeMap;
@@ -86,6 +86,13 @@ pub struct Ledger<C: Clock> {
     clock: C,
     ids: IdGenerator,
     idempotency_index: BTreeMap<IdempotencyKey, EntryId>,
+    /// Balances carried in directly from a restored snapshot rather than
+    /// derived from the log. `None` means "derive everything from the log",
+    /// which is the normal case; `Some` is set only by snapshot restoration.
+    restored_balances: Option<BTreeMap<AccountId, BTreeMap<Currency, i128>>>,
+    /// The log position a restored snapshot represents, when `restored_balances`
+    /// is set.
+    restored_at_seq: u64,
 }
 
 impl<C: Clock> Ledger<C> {
@@ -97,6 +104,8 @@ impl<C: Clock> Ledger<C> {
             clock,
             ids,
             idempotency_index: BTreeMap::new(),
+            restored_balances: None,
+            restored_at_seq: 0,
         }
     }
 
@@ -122,7 +131,24 @@ impl<C: Clock> Ledger<C> {
             clock,
             ids,
             idempotency_index,
+            restored_balances: None,
+            restored_at_seq: 0,
         }
+    }
+
+    /// Populates this (freshly constructed, empty-log) ledger from `snapshot`:
+    /// balances become the snapshot's recorded numbers rather than a log fold,
+    /// and the idempotency index is rebuilt from the snapshot's key/id pairs.
+    pub(crate) fn seed_from_snapshot(&mut self, snapshot: &crate::snapshot::Snapshot) {
+        self.restored_balances = Some(
+            snapshot
+                .balances
+                .iter()
+                .map(|(id, pairs)| (*id, pairs.iter().cloned().collect()))
+                .collect(),
+        );
+        self.restored_at_seq = snapshot.at_seq;
+        self.idempotency_index = snapshot.idempotency_index.iter().cloned().collect();
     }
 
     /// Starts a draft entry dated `value_date`. The ledger assigns the entry id
@@ -249,6 +275,38 @@ impl<C: Clock> Ledger<C> {
     /// the log come from the same deterministic lineage.
     pub fn ids(&self) -> &IdGenerator {
         &self.ids
+    }
+
+    /// Returns the restored opening balance for `account` and `currency`, or
+    /// zero when this ledger was not seeded from a snapshot or the account had
+    /// no restored balance in that currency. Balance derivations fold the log
+    /// starting from this offset, so a ledger built via `Ledger::new` (offset
+    /// always zero) and one seeded from a snapshot behave identically once the
+    /// snapshot's own postings are excluded from the log.
+    pub(crate) fn restored_offset(&self, account: AccountId, currency: Currency) -> i128 {
+        self.restored_balances
+            .as_ref()
+            .and_then(|balances| balances.get(&account))
+            .and_then(|per_currency| per_currency.get(&currency))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Returns every currency with a nonzero restored opening balance for
+    /// `account`. Used so balance derivations can seed all relevant currencies
+    /// even ones the tail log never posts to again.
+    pub(crate) fn restored_currencies(&self, account: AccountId) -> Vec<Currency> {
+        self.restored_balances
+            .as_ref()
+            .and_then(|balances| balances.get(&account))
+            .map(|per_currency| per_currency.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Returns the log position this ledger's restored balances (if any) are
+    /// current as of. Zero when the ledger was not seeded from a snapshot.
+    pub fn restored_at_seq(&self) -> u64 {
+        self.restored_at_seq
     }
 }
 

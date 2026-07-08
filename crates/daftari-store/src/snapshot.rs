@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use daftari_core::{AccountId, Currency, EntryId};
+use daftari_core::{AccountId, ChartOfAccounts, Currency, EntryId};
 
 use crate::clock::Clock;
 use crate::idempotency::IdempotencyKey;
+use crate::ids::IdGenerator;
 use crate::ledger::Ledger;
 
 /// A point-in-time capture of derived ledger state: every account's normal
@@ -32,6 +33,30 @@ pub struct Snapshot {
     /// reason — `IdempotencyKey` is a compound type and cannot serve as a JSON
     /// object key.
     pub idempotency_index: Vec<(IdempotencyKey, EntryId)>,
+}
+
+impl Snapshot {
+    /// Rebuilds a [`Ledger`] positioned entirely from this snapshot: the log is
+    /// empty, but balances and the idempotency index are as they were at
+    /// `at_seq`. This is a standalone reconstruction with **no tail** — callers
+    /// that also have events after `at_seq` should use snapshot-plus-tail
+    /// replay instead (see `Ledger::replay_tail`).
+    ///
+    /// Balances rebuilt this way are not re-derived from postings; they are the
+    /// snapshot's own recorded numbers. `chart`, `clock`, and `ids` must be
+    /// supplied fresh, matching the ledger the snapshot was taken from — `ids`
+    /// in particular should already be seeded past every id the snapshot's
+    /// idempotency index references.
+    pub fn restore_into<C: Clock>(
+        &self,
+        chart: ChartOfAccounts,
+        clock: C,
+        ids: IdGenerator,
+    ) -> Ledger<C> {
+        let mut ledger = Ledger::new(chart, clock, ids);
+        ledger.seed_from_snapshot(self);
+        ledger
+    }
 }
 
 impl<C: Clock> Ledger<C> {
@@ -70,6 +95,49 @@ mod tests {
         assert_eq!(snapshot.at_seq, 5);
         assert!(snapshot.balances.is_empty());
         assert!(snapshot.idempotency_index.is_empty());
+    }
+
+    #[test]
+    fn restore_into_reproduces_the_snapshotted_balances() {
+        use crate::clock::VirtualClock;
+        use crate::ids::IdGenerator;
+        use daftari_core::{ChartOfAccounts, Date, Money, Timestamp};
+
+        let chart =
+            ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let mut original = Ledger::new(chart, VirtualClock::new(Timestamp(0)), IdGenerator::new(1));
+        let till = original.chart().get_by_code("1010").unwrap().id();
+        let revenue = original.chart().get_by_code("4000").unwrap().id();
+        let kes = Currency::new("KES", 2).unwrap();
+        let draft = original
+            .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+            .debit(till, Money::new(750, kes))
+            .credit(revenue, Money::new(750, kes));
+        original
+            .post_with_key(draft, IdempotencyKey::new("req-1").unwrap())
+            .unwrap();
+
+        let snapshot = original.take_snapshot();
+        let fresh_chart =
+            ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+        let restored = snapshot.restore_into(
+            fresh_chart,
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(2),
+        );
+
+        // The restored ledger's log is empty (no tail applied yet), but its
+        // balances match the snapshot exactly.
+        assert!(restored.log().is_empty());
+        assert_eq!(
+            restored.normal_balances(till).unwrap(),
+            original.normal_balances(till).unwrap()
+        );
+        assert_eq!(
+            restored.resolve_key(&IdempotencyKey::new("req-1").unwrap()),
+            Some(EntryId(1))
+        );
+        assert_eq!(restored.restored_at_seq(), 1);
     }
 
     #[test]

@@ -34,8 +34,17 @@ impl<C: Clock> Ledger<C> {
     /// "Raw" means unsigned by convention: a debit-heavy account is positive and a
     /// credit-heavy account is negative regardless of the account's type. Sign
     /// interpretation happens in the normal-balance layer, not here.
+    ///
+    /// When this ledger was seeded from a snapshot (see [`crate::Snapshot`]),
+    /// the fold starts from the snapshot's restored balance for `account`
+    /// instead of zero — the log then holds only the tail of events after the
+    /// snapshot, and the result is identical to folding the full history.
     pub fn raw_balances(&self, account: AccountId) -> BTreeMap<Currency, i128> {
-        let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
+        let mut totals: BTreeMap<Currency, i128> = self
+            .restored_currencies(account)
+            .into_iter()
+            .map(|currency| (currency, self.restored_offset(account, currency)))
+            .collect();
         for sequenced in self.log().iter() {
             let Event::EntryPosted { entry, .. } = &sequenced.event;
             for posting in entry.postings() {
