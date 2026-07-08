@@ -12,7 +12,7 @@ mod lock;
 mod period;
 
 pub use calendar::{CalendarError, FiscalCalendar};
-pub use close::{closing_entry_for, ClosingError};
+pub use close::{close_period, closing_entry_for, ClosePeriodError, ClosingError};
 pub use generate::{fiscal_year_periods, monthly_periods};
 pub use guard::{check_lock, post_guarded, GuardError, GuardedPostError};
 pub use lock::LockRegistry;

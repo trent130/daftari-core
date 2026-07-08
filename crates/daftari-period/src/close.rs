@@ -1,9 +1,10 @@
 use thiserror::Error;
 
-use daftari_core::{AccountId, AccountType, Direction};
-use daftari_store::{BalanceError, Clock, Draft, Ledger};
+use daftari_core::{AccountId, AccountType, Direction, EntryId};
+use daftari_store::{BalanceError, Clock, Draft, Ledger, LedgerError};
 
 use crate::calendar::FiscalCalendar;
+use crate::lock::LockRegistry;
 use crate::period::Period;
 
 /// Error produced by [`closing_entry_for`].
@@ -16,6 +17,17 @@ pub enum ClosingError {
     /// A balance query needed to compute the closing entry failed.
     #[error(transparent)]
     Balance(#[from] BalanceError),
+}
+
+/// Error produced by [`close_period`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ClosePeriodError {
+    /// Computing the closing entry failed.
+    #[error(transparent)]
+    Closing(#[from] ClosingError),
+    /// Posting the closing entry to the ledger failed.
+    #[error(transparent)]
+    Ledger(#[from] LedgerError),
 }
 
 /// Builds (but does not post) the closing entry for `period`: every revenue and
@@ -77,6 +89,28 @@ pub fn closing_entry_for<C: Clock>(
         }
     }
     Ok(draft)
+}
+
+/// Closes `period`: computes and posts its closing entry, then locks the
+/// period so no further postings — including another closing entry — can
+/// land inside it. The closing entry itself is posted *before* the lock takes
+/// effect, so it is not rejected by the very lock it causes; there is no
+/// circular dependency between posting and locking here, only a fixed order.
+///
+/// On success, the period is locked in `locks` and the closing entry's id is
+/// returned. On failure — whether computing or posting the entry — the period
+/// is left unlocked and (if posting failed) the log is untouched, matching
+/// `Ledger::post`'s own all-or-nothing guarantee.
+pub fn close_period<C: Clock>(
+    period: &Period,
+    calendar: &FiscalCalendar,
+    locks: &mut LockRegistry,
+    ledger: &mut Ledger<C>,
+) -> Result<EntryId, ClosePeriodError> {
+    let draft = closing_entry_for(period, calendar, ledger)?;
+    let id = ledger.post(draft)?;
+    locks.lock(period.id());
+    Ok(id)
 }
 
 fn leg(
@@ -199,6 +233,43 @@ mod tests {
             Some(&600)
         );
         assert!(ledger.is_zero_sum());
+    }
+
+    #[test]
+    fn close_period_posts_the_entry_and_locks_the_period() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(june()).unwrap();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+        let draft = ledger
+            .draft(d(6, 15), "fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(draft).unwrap();
+
+        let mut locks = LockRegistry::new();
+        assert!(!locks.is_locked(PeriodId(1)));
+        close_period(&june(), &calendar, &mut locks, &mut ledger).unwrap();
+        assert!(locks.is_locked(PeriodId(1)));
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&kes()),
+            Some(&1_000)
+        );
+    }
+
+    #[test]
+    fn close_period_failure_leaves_the_period_unlocked() {
+        let calendar = FiscalCalendar::new();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let mut locks = LockRegistry::new();
+        // No retained-earnings account configured: closing must fail.
+        let err = close_period(&june(), &calendar, &mut locks, &mut ledger).unwrap_err();
+        assert!(matches!(err, ClosePeriodError::Closing(_)));
+        assert!(!locks.is_locked(PeriodId(1)));
+        assert!(ledger.log().is_empty());
     }
 
     #[test]
