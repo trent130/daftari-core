@@ -1,0 +1,214 @@
+use thiserror::Error;
+
+use daftari_core::{AccountId, AccountType, Direction};
+use daftari_store::{BalanceError, Clock, Draft, Ledger};
+
+use crate::calendar::FiscalCalendar;
+use crate::period::Period;
+
+/// Error produced by [`closing_entry_for`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ClosingError {
+    /// `calendar` has no retained-earnings account configured; see
+    /// [`FiscalCalendar::set_retained_earnings`].
+    #[error("no retained-earnings account configured on the calendar")]
+    MissingRetainedEarnings,
+    /// A balance query needed to compute the closing entry failed.
+    #[error(transparent)]
+    Balance(#[from] BalanceError),
+}
+
+/// Builds (but does not post) the closing entry for `period`: every revenue and
+/// expense account's movement *within that period* — not its lifetime balance —
+/// is zeroed out, and the net is routed to the calendar's configured
+/// retained-earnings account.
+///
+/// Zeroing an account means posting on the side opposite its current balance:
+/// a revenue account sitting net-credit (the usual case) gets a debit of that
+/// amount; if the period's movement happened to leave it net-debit instead
+/// (heavy refunds, say), it gets a credit instead. Each zeroed account pairs
+/// with a matching leg to retained earnings in the same currency, so the
+/// entry balances per currency by construction. Accounts with zero movement in
+/// the period are skipped entirely — no zero-amount legs.
+///
+/// The returned [`Draft`] is dated on the period's end date and is not yet
+/// posted; callers post it themselves (optionally through
+/// [`crate::post_guarded`], though the period being closed would need to
+/// remain unlocked until after the closing entry itself is posted).
+pub fn closing_entry_for<C: Clock>(
+    period: &Period,
+    calendar: &FiscalCalendar,
+    ledger: &Ledger<C>,
+) -> Result<Draft, ClosingError> {
+    let retained_earnings = calendar
+        .retained_earnings()
+        .ok_or(ClosingError::MissingRetainedEarnings)?;
+    let mut draft = ledger.draft(period.end(), format!("Closing entry: {}", period.label()));
+    for id in ledger.chart().account_ids() {
+        let account = ledger
+            .chart()
+            .get(id)
+            .expect("id came from the chart itself");
+        if !matches!(
+            account.account_type(),
+            AccountType::Revenue | AccountType::Expense
+        ) {
+            continue;
+        }
+        let movement = ledger.balance_between(id, period.start(), period.end())?;
+        for (currency, normal_amount) in movement {
+            let sign: i128 = match account.normal_side() {
+                Direction::Debit => 1,
+                Direction::Credit => -1,
+            };
+            let raw = normal_amount * sign;
+            if raw == 0 {
+                continue;
+            }
+            let (zero_direction, retained_direction) = if raw > 0 {
+                (Direction::Credit, Direction::Debit)
+            } else {
+                (Direction::Debit, Direction::Credit)
+            };
+            let magnitude = raw.unsigned_abs();
+            let amount = daftari_core::Money::new(magnitude as i128, currency);
+            draft = leg(draft, id, zero_direction, amount);
+            draft = leg(draft, retained_earnings, retained_direction, amount);
+        }
+    }
+    Ok(draft)
+}
+
+fn leg(
+    draft: Draft,
+    account: AccountId,
+    direction: Direction,
+    amount: daftari_core::Money,
+) -> Draft {
+    match direction {
+        Direction::Debit => draft.debit(account, amount),
+        Direction::Credit => draft.credit(account, amount),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::period::PeriodId;
+    use daftari_core::{ChartOfAccounts, Currency, Date, Money, Timestamp};
+    use daftari_store::{FixedClock, IdGenerator};
+
+    fn kes() -> Currency {
+        Currency::new("KES", 2).unwrap()
+    }
+
+    fn d(month: u8, day: u8) -> Date {
+        Date::new(2024, month, day).unwrap()
+    }
+
+    fn chart() -> ChartOfAccounts {
+        ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap()
+    }
+
+    fn june() -> Period {
+        Period::new(PeriodId(1), d(6, 1), d(6, 30), "June 2024").unwrap()
+    }
+
+    #[test]
+    fn missing_retained_earnings_is_reported_before_touching_the_ledger() {
+        let calendar = FiscalCalendar::new();
+        let ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let err = closing_entry_for(&june(), &calendar, &ledger).unwrap_err();
+        assert_eq!(err, ClosingError::MissingRetainedEarnings);
+    }
+
+    #[test]
+    fn closing_zeroes_revenue_into_retained_earnings() {
+        let mut calendar = FiscalCalendar::new();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+        let draft = ledger
+            .draft(d(6, 15), "fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(draft).unwrap();
+
+        let closing = closing_entry_for(&june(), &calendar, &ledger).unwrap();
+        ledger.post(closing).unwrap();
+
+        // Revenue is zeroed; equity received the credit.
+        assert_eq!(
+            ledger
+                .raw_balances_as_of(revenue, d(6, 30))
+                .get(&kes())
+                .copied()
+                .unwrap_or(0),
+            0
+        );
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&kes()),
+            Some(&1_000)
+        );
+        assert!(ledger.is_zero_sum());
+    }
+
+    #[test]
+    fn closing_nets_revenue_and_expense_into_retained_earnings() {
+        let mut calendar = FiscalCalendar::new();
+        // Chart fixture has no expense account; add one via a fresh chart with
+        // an expense leaf for this test.
+        let mut extended = chart();
+        extended
+            .insert(daftari_core::Account::new(
+                daftari_core::AccountId(95),
+                "5000",
+                "Rent expense",
+                AccountType::Expense,
+                None,
+                None,
+            ))
+            .unwrap();
+        let mut ledger = Ledger::new(extended, FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        let expense = ledger.chart().get_by_code("5000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+
+        let income = ledger
+            .draft(d(6, 10), "fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(income).unwrap();
+        let rent = ledger
+            .draft(d(6, 20), "rent")
+            .debit(expense, Money::new(400, kes()))
+            .credit(payable, Money::new(400, kes()));
+        ledger.post(rent).unwrap();
+
+        let closing = closing_entry_for(&june(), &calendar, &ledger).unwrap();
+        ledger.post(closing).unwrap();
+
+        // Net income 600 lands in equity.
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap().get(&kes()),
+            Some(&600)
+        );
+        assert!(ledger.is_zero_sum());
+    }
+
+    #[test]
+    fn an_account_with_no_movement_in_the_period_produces_no_legs_for_it() {
+        let mut calendar = FiscalCalendar::new();
+        let ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+        // No postings at all this period.
+        let closing = closing_entry_for(&june(), &calendar, &ledger).unwrap();
+        assert_eq!(closing.leg_value_dates().len(), 0);
+    }
+}
