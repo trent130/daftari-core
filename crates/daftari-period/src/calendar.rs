@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use thiserror::Error;
 
 use daftari_core::Date;
@@ -18,6 +19,9 @@ pub enum CalendarError {
     /// A period with this id is already registered.
     #[error("duplicate period id {0:?}")]
     DuplicateId(PeriodId),
+    /// A calendar fixture could not be parsed as JSON in the expected shape.
+    #[error("malformed calendar fixture: {0}")]
+    MalformedFixture(String),
 }
 
 /// An ordered, non-overlapping set of fiscal periods.
@@ -100,6 +104,31 @@ impl FiscalCalendar {
             .windows(2)
             .all(|pair| pair[0].end().days_between(&pair[1].start()) == 1)
     }
+
+    /// Loads a calendar from a JSON array of periods, inserting each one in
+    /// file order. An overlap or duplicate id anywhere in the fixture is
+    /// reported as [`CalendarError`], with no partial calendar left behind —
+    /// callers see either a fully valid calendar or an error, never a
+    /// half-loaded one.
+    pub fn from_json(json: &str) -> Result<Self, CalendarError> {
+        let periods: Vec<PeriodRepr> = serde_json::from_str(json)
+            .map_err(|e| CalendarError::MalformedFixture(e.to_string()))?;
+        let mut calendar = FiscalCalendar::new();
+        for repr in periods {
+            let period = Period::new(repr.id, repr.start, repr.end, repr.label)
+                .map_err(|e| CalendarError::MalformedFixture(e.to_string()))?;
+            calendar.insert(period)?;
+        }
+        Ok(calendar)
+    }
+}
+
+#[derive(Deserialize)]
+struct PeriodRepr {
+    id: PeriodId,
+    start: Date,
+    end: Date,
+    label: String,
 }
 
 #[cfg(test)]
@@ -261,6 +290,24 @@ mod tests {
         let mut single = FiscalCalendar::new();
         single.insert(period(1, (6, 1), (6, 30))).unwrap();
         assert!(single.is_contiguous());
+    }
+
+    #[test]
+    fn a_calendar_loads_from_a_valid_fixture() {
+        let json = include_str!("../../../fixtures/calendar.json");
+        let calendar = FiscalCalendar::from_json(json).unwrap();
+        assert_eq!(calendar.len(), 12);
+        assert!(calendar.is_contiguous());
+    }
+
+    #[test]
+    fn an_overlapping_fixture_is_rejected() {
+        let json = r#"[
+            {"id": 1, "start": "2024-06-01", "end": "2024-06-30", "label": "June"},
+            {"id": 2, "start": "2024-06-15", "end": "2024-07-15", "label": "Overlap"}
+        ]"#;
+        let err = FiscalCalendar::from_json(json).unwrap_err();
+        assert!(matches!(err, CalendarError::Overlap { .. }));
     }
 
     #[test]
