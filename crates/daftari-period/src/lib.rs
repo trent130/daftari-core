@@ -5,7 +5,9 @@
 //! date belong to."
 
 mod calendar;
+mod generate;
 mod period;
 
 pub use calendar::{CalendarError, FiscalCalendar};
+pub use generate::monthly_periods;
 pub use period::{InvertedPeriod, Period, PeriodId};
