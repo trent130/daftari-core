@@ -90,6 +90,16 @@ impl FiscalCalendar {
             .filter(|p| p.start() <= to && from <= p.end())
             .collect()
     }
+
+    /// Returns true when every consecutive pair of periods is contiguous: the
+    /// start of one is exactly the day after the end of the previous, with no
+    /// gap and (guaranteed already by `insert`) no overlap. A calendar with
+    /// zero or one periods is trivially contiguous.
+    pub fn is_contiguous(&self) -> bool {
+        self.periods
+            .windows(2)
+            .all(|pair| pair[0].end().days_between(&pair[1].start()) == 1)
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +235,32 @@ mod tests {
         calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
         calendar.insert(period(2, (8, 1), (8, 31))).unwrap();
         assert!(calendar.periods_in_range(d(7, 1), d(7, 31)).is_empty());
+    }
+
+    #[test]
+    fn a_calendar_generated_from_monthly_periods_is_contiguous() {
+        let mut calendar = FiscalCalendar::new();
+        for period in crate::generate::monthly_periods(2024, 1) {
+            calendar.insert(period).unwrap();
+        }
+        assert!(calendar.is_contiguous());
+    }
+
+    #[test]
+    fn a_calendar_with_a_gap_is_not_contiguous() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        calendar.insert(period(2, (7, 15), (7, 31))).unwrap();
+        assert!(!calendar.is_contiguous());
+    }
+
+    #[test]
+    fn a_calendar_with_zero_or_one_periods_is_trivially_contiguous() {
+        let empty = FiscalCalendar::new();
+        assert!(empty.is_contiguous());
+        let mut single = FiscalCalendar::new();
+        single.insert(period(1, (6, 1), (6, 30))).unwrap();
+        assert!(single.is_contiguous());
     }
 
     #[test]
