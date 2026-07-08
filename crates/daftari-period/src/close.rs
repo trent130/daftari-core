@@ -97,20 +97,33 @@ pub fn closing_entry_for<C: Clock>(
 /// effect, so it is not rejected by the very lock it causes; there is no
 /// circular dependency between posting and locking here, only a fixed order.
 ///
-/// On success, the period is locked in `locks` and the closing entry's id is
-/// returned. On failure — whether computing or posting the entry — the period
-/// is left unlocked and (if posting failed) the log is untouched, matching
-/// `Ledger::post`'s own all-or-nothing guarantee.
+/// **Idempotent by lock state, not by recomputing and comparing.** If
+/// `period.id()` is already locked in `locks`, this returns `Ok(None)`
+/// immediately without touching the ledger at all — no second closing entry,
+/// no second rollup, retained earnings unchanged. This is stronger than
+/// relying on the zeroed-movement math to make a second attempt a no-op: it
+/// also avoids posting an entry with too few legs (every account already at
+/// zero movement) which would otherwise surface as an unrelated
+/// `EntryError::TooFewPostings`.
+///
+/// On success while the period was still open, the period is locked in
+/// `locks` and `Ok(Some(id))` is returned. On failure — whether computing or
+/// posting the entry — the period is left unlocked and (if posting failed)
+/// the log is untouched, matching `Ledger::post`'s own all-or-nothing
+/// guarantee.
 pub fn close_period<C: Clock>(
     period: &Period,
     calendar: &FiscalCalendar,
     locks: &mut LockRegistry,
     ledger: &mut Ledger<C>,
-) -> Result<EntryId, ClosePeriodError> {
+) -> Result<Option<EntryId>, ClosePeriodError> {
+    if locks.is_locked(period.id()) {
+        return Ok(None);
+    }
     let draft = closing_entry_for(period, calendar, ledger)?;
     let id = ledger.post(draft)?;
     locks.lock(period.id());
-    Ok(id)
+    Ok(Some(id))
 }
 
 fn leg(
@@ -257,6 +270,38 @@ mod tests {
         assert_eq!(
             ledger.normal_balances(equity).unwrap().get(&kes()),
             Some(&1_000)
+        );
+    }
+
+    #[test]
+    fn closing_an_already_closed_period_is_a_no_op() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(june()).unwrap();
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        calendar.set_retained_earnings(equity);
+        let draft = ledger
+            .draft(d(6, 15), "fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(draft).unwrap();
+
+        let mut locks = LockRegistry::new();
+        let first = close_period(&june(), &calendar, &mut locks, &mut ledger).unwrap();
+        assert!(first.is_some());
+        let after_first_close = ledger.log().len();
+        let retained_after_first = ledger.normal_balances(equity).unwrap();
+
+        // A second close call is a pure no-op: no new event, no changed
+        // balances, and it reports Ok(None) rather than an error.
+        let second = close_period(&june(), &calendar, &mut locks, &mut ledger).unwrap();
+        assert!(second.is_none());
+        assert_eq!(ledger.log().len(), after_first_close);
+        assert_eq!(
+            ledger.normal_balances(equity).unwrap(),
+            retained_after_first
         );
     }
 
