@@ -249,3 +249,39 @@ for any fixed date.
 file order, applying the same overlap and duplicate-id checks as manual
 insertion. A malformed or overlapping fixture leaves no partial calendar: the
 call either fully succeeds or returns an error.
+
+## Period locking and closing
+
+Locking is a pure set of locked period ids (`LockRegistry`), independent of
+the calendar that defines period spans. `check_lock` (and its convenience
+wrapper `post_guarded`) rejects a draft if **any** posting's own effective
+value date — not just the entry's date — falls in a locked period; a leg
+back-dated into a closed period cannot slip through under an open entry date.
+A date outside the calendar entirely is never locked, since the calendar is
+not required to cover every date.
+
+`closing_entry_for(period, calendar, ledger)` computes (without posting) the
+entry that zeroes every revenue and expense account's **movement within that
+period** — not its lifetime balance — routing the net to the calendar's
+configured retained-earnings account (`FiscalCalendar::set_retained_earnings`;
+closing without one configured fails with `ClosingError::MissingRetainedEarnings`
+before touching the ledger). Each currency a revenue or expense account moved
+in is zeroed and rolled up independently, so a two-currency period produces
+balanced legs in each currency without cross-currency leakage. Accounts with
+no movement in the period contribute no legs at all.
+
+See the runnable example on `close_period`'s own doc comment
+(`crates/daftari-period/src/close.rs`, compiled as part of `cargo test
+--workspace`) for a complete worked closing.
+
+`close_period` combines computing and posting the closing entry with locking
+the period, in that fixed order — the closing entry is posted *before* the
+lock takes effect, so it is never rejected by the very lock it causes.
+Closing is **idempotent by lock state**: calling `close_period` again on an
+already-locked period returns `Ok(None)` immediately without touching the
+ledger — no second closing entry, no second rollup — rather than relying on
+the zeroed-movement arithmetic to make a redundant close a harmless no-op
+(which would otherwise risk surfacing as an unrelated `TooFewPostings` error
+once every account's movement is already zero). Closing one period never
+reopens or alters the balances of any other already-closed period; each
+close only touches movement within its own period's date window.

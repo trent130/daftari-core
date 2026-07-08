@@ -111,6 +111,48 @@ pub fn closing_entry_for<C: Clock>(
 /// posting the entry — the period is left unlocked and (if posting failed)
 /// the log is untouched, matching `Ledger::post`'s own all-or-nothing
 /// guarantee.
+///
+/// ```
+/// use daftari_core::{ChartOfAccounts, Currency, Date, Money, Timestamp};
+/// use daftari_store::{FixedClock, IdGenerator, Ledger};
+/// use daftari_period::{FiscalCalendar, LockRegistry, Period, PeriodId, close_period};
+///
+/// # let chart_json = r#"[
+/// #   {"id": 10, "code": "1010", "name": "Cash", "type": "asset"},
+/// #   {"id": 40, "code": "4000", "name": "Revenue", "type": "revenue"},
+/// #   {"id": 30, "code": "3000", "name": "Equity", "type": "equity"}
+/// # ]"#;
+/// let chart = ChartOfAccounts::from_json(chart_json).unwrap();
+/// let mut ledger = Ledger::new(chart, FixedClock(Timestamp(0)), IdGenerator::new(1));
+/// let till = ledger.chart().get_by_code("1010").unwrap().id();
+/// let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+/// let equity = ledger.chart().get_by_code("3000").unwrap().id();
+/// let kes = Currency::new("KES", 2).unwrap();
+///
+/// let mut calendar = FiscalCalendar::new();
+/// let june = Period::new(
+///     PeriodId(1),
+///     Date::new(2024, 6, 1).unwrap(),
+///     Date::new(2024, 6, 30).unwrap(),
+///     "June 2024",
+/// ).unwrap();
+/// calendar.insert(june.clone()).unwrap();
+/// calendar.set_retained_earnings(equity);
+///
+/// let draft = ledger
+///     .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+///     .debit(till, Money::new(1_000, kes))
+///     .credit(revenue, Money::new(1_000, kes));
+/// ledger.post(draft).unwrap();
+///
+/// let mut locks = LockRegistry::new();
+/// close_period(&june, &calendar, &mut locks, &mut ledger).unwrap();
+/// assert!(locks.is_locked(june.id()));
+/// assert_eq!(
+///     ledger.normal_balances(equity).unwrap().get(&kes),
+///     Some(&1_000)
+/// );
+/// ```
 pub fn close_period<C: Clock>(
     period: &Period,
     calendar: &FiscalCalendar,
