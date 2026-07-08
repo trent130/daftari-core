@@ -282,6 +282,75 @@ mod tests {
     }
 
     #[test]
+    fn as_of_queries_agree_with_the_full_ledger_over_the_tail_window() {
+        use crate::clock::VirtualClock;
+        use crate::ids::IdGenerator;
+        use daftari_core::{ChartOfAccounts, Date, Money, Timestamp};
+
+        let kes = Currency::new("KES", 2).unwrap();
+        let chart_for =
+            || ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
+
+        let mut full = Ledger::new(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        let till = full.chart().get_by_code("1010").unwrap().id();
+        let revenue = full.chart().get_by_code("4000").unwrap().id();
+        // Two entries before the snapshot, three after — each on its own date.
+        for (day, amount) in [(1, 100), (2, 200), (10, 300), (11, 400), (12, 500)] {
+            let draft = full
+                .draft(Date::new(2024, 6, day).unwrap(), "fee")
+                .debit(till, Money::new(amount, kes))
+                .credit(revenue, Money::new(amount, kes));
+            full.post(draft).unwrap();
+        }
+
+        let mut prefix = Ledger::new(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        for (day, amount) in [(1, 100), (2, 200)] {
+            let draft = prefix
+                .draft(Date::new(2024, 6, day).unwrap(), "fee")
+                .debit(till, Money::new(amount, kes))
+                .credit(revenue, Money::new(amount, kes));
+            prefix.post(draft).unwrap();
+        }
+        let snapshot = prefix.take_snapshot();
+        let mut restored = snapshot.restore_into(
+            chart_for(),
+            VirtualClock::new(Timestamp(0)),
+            IdGenerator::new(3),
+        );
+        restored.replay_tail(full.log());
+
+        // Over the window covered entirely by the tail (days 10-12), movement
+        // must agree exactly between the restored ledger and the full one.
+        let window_start = Date::new(2024, 6, 10).unwrap();
+        let window_end = Date::new(2024, 6, 12).unwrap();
+        assert_eq!(
+            restored
+                .balance_between(till, window_start, window_end)
+                .unwrap(),
+            full.balance_between(till, window_start, window_end)
+                .unwrap()
+        );
+        // And the tail's own running balance is internally consistent: it
+        // still starts from zero within the tail-only log, then the final
+        // point plus the restored opening balance equals the true as-of.
+        let tail_running = restored.running_balance(till, kes, window_end).unwrap();
+        let tail_only_total = tail_running.last().unwrap().balance;
+        let opening = *prefix.raw_balances(till).get(&kes).unwrap_or(&0);
+        assert_eq!(
+            opening + tail_only_total,
+            *full.raw_balances_as_of(till, window_end).get(&kes).unwrap()
+        );
+    }
+
+    #[test]
     fn take_snapshot_matches_live_balances_at_the_head_sequence() {
         use crate::clock::VirtualClock;
         use crate::ids::IdGenerator;
