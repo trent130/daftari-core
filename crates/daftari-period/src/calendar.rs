@@ -110,6 +110,15 @@ impl FiscalCalendar {
     /// reported as [`CalendarError`], with no partial calendar left behind —
     /// callers see either a fully valid calendar or an error, never a
     /// half-loaded one.
+    /// Returns the period containing the date `now` reports, using a
+    /// caller-supplied `now: Date` rather than reading any clock directly —
+    /// the period crate has no dependency on `daftari-store`'s `Clock` trait,
+    /// so callers resolve "today" themselves (e.g. from a store `Clock`) and
+    /// pass the resulting date in. Deterministic for a fixed `now`.
+    pub fn current_period(&self, now: Date) -> Option<&Period> {
+        self.period_for(now)
+    }
+
     pub fn from_json(json: &str) -> Result<Self, CalendarError> {
         let periods: Vec<PeriodRepr> = serde_json::from_str(json)
             .map_err(|e| CalendarError::MalformedFixture(e.to_string()))?;
@@ -290,6 +299,22 @@ mod tests {
         let mut single = FiscalCalendar::new();
         single.insert(period(1, (6, 1), (6, 30))).unwrap();
         assert!(single.is_contiguous());
+    }
+
+    #[test]
+    fn current_period_is_deterministic_for_a_fixed_date() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        assert_eq!(calendar.current_period(d(6, 15)).unwrap().id(), PeriodId(1));
+        // Calling again with the same date gives the same answer.
+        assert_eq!(calendar.current_period(d(6, 15)).unwrap().id(), PeriodId(1));
+    }
+
+    #[test]
+    fn current_period_outside_the_calendar_is_none() {
+        let mut calendar = FiscalCalendar::new();
+        calendar.insert(period(1, (6, 1), (6, 30))).unwrap();
+        assert!(calendar.current_period(d(12, 25)).is_none());
     }
 
     #[test]
