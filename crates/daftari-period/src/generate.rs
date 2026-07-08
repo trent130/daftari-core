@@ -49,6 +49,49 @@ pub fn monthly_periods(year: i16, first_id: u64) -> Vec<Period> {
         .collect()
 }
 
+/// Generates twelve monthly periods for a fiscal year that begins on
+/// `(start_month, start_year)` and runs twelve consecutive months forward —
+/// spanning into `start_year + 1` whenever `start_month != 1`. Ids are assigned
+/// `first_id ..= first_id + 11` in fiscal-month order (the starting month
+/// first), and labels read `"<Month> <calendar year>"` using each month's own
+/// calendar year, not the fiscal year.
+pub fn fiscal_year_periods(start_year: i16, start_month: u8, first_id: u64) -> Vec<Period> {
+    const MONTH_NAMES: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    assert!(
+        (1..=12).contains(&start_month),
+        "start_month must be 1..=12"
+    );
+    (0..12u8)
+        .map(|offset| {
+            // Fiscal month `offset` counted from `start_month`, wrapping into
+            // the next calendar year once `start_month + offset` exceeds 12.
+            let zero_based = (start_month - 1) as u32 + offset as u32;
+            let month = (zero_based % 12) as u8 + 1;
+            let year_offset = (zero_based / 12) as i16;
+            let year = start_year + year_offset;
+            let start = Date::new(year, month, 1).expect("day 1 is always valid");
+            let last_day = days_in_month(year, month);
+            let end = Date::new(year, month, last_day).expect("computed from days_in_month");
+            let label = format!("{} {year}", MONTH_NAMES[(month - 1) as usize]);
+            Period::new(PeriodId(first_id + offset as u64), start, end, label)
+                .expect("start <= end by construction")
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +129,36 @@ mod tests {
         assert_eq!(periods[11].label(), "December 2024");
         // April has 30 days.
         assert_eq!(periods[3].end(), Date::new(2024, 4, 30).unwrap());
+    }
+
+    #[test]
+    fn an_april_start_fiscal_year_spans_two_calendar_years() {
+        let periods = fiscal_year_periods(2024, 4, 1);
+        assert_eq!(periods.len(), 12);
+        // First fiscal month is April 2024.
+        assert_eq!(periods[0].start(), Date::new(2024, 4, 1).unwrap());
+        assert_eq!(periods[0].label(), "April 2024");
+        // Ninth fiscal month (index 8) wraps into December 2024.
+        assert_eq!(periods[8].label(), "December 2024");
+        // Tenth fiscal month (index 9) wraps into January of the next year.
+        assert_eq!(periods[9].start(), Date::new(2025, 1, 1).unwrap());
+        assert_eq!(periods[9].label(), "January 2025");
+        // Last fiscal month is March 2025.
+        assert_eq!(periods[11].end(), Date::new(2025, 3, 31).unwrap());
+        assert_eq!(periods[11].label(), "March 2025");
+    }
+
+    #[test]
+    fn a_january_start_fiscal_year_matches_the_calendar_year() {
+        let fiscal = fiscal_year_periods(2024, 1, 1);
+        let calendar = monthly_periods(2024, 1);
+        assert_eq!(fiscal, calendar);
+    }
+
+    #[test]
+    fn fiscal_year_ids_are_assigned_in_fiscal_month_order() {
+        let periods = fiscal_year_periods(2024, 4, 10);
+        let ids: Vec<PeriodId> = periods.iter().map(|p| p.id()).collect();
+        assert_eq!(ids, (10..=21).map(PeriodId).collect::<Vec<_>>());
     }
 }

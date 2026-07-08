@@ -9,5 +9,5 @@ mod generate;
 mod period;
 
 pub use calendar::{CalendarError, FiscalCalendar};
-pub use generate::monthly_periods;
+pub use generate::{fiscal_year_periods, monthly_periods};
 pub use period::{InvertedPeriod, Period, PeriodId};
