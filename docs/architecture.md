@@ -338,3 +338,45 @@ mode's error is strictly less than one minor unit per conversion, so the
 total error is strictly less than the number of nonzero account balances
 converted. `zero_sum_valuation.rs` asserts exactly this bound rather than
 exact equality.
+
+## Reconciliation: statement model
+
+`StatementLine` carries a bank or provider statement line exactly as
+reported — `amount` keeps the source's own sign convention untouched, and
+`raw` preserves the original line text for audit, separate from `reference`
+(the field actually used for matching). `Statement` groups lines for one
+ledger account and currency, preserving source order rather than re-sorting:
+some sources imply meaning by line position, so `Statement` never assumes
+date order the way ledger postings do.
+
+**Sign normalisation, stated once:** `normalize_sign` maps a statement's
+signed amount onto the ledger's direction/magnitude convention using a single
+rule — a positive statement amount (an external "credit") is a posting on the
+reconciled account's own *normal* side; a negative one (a "debit") is a
+posting on the *opposite* side. This is why a bank credit becomes a ledger
+debit for an asset (normal side debit) but would become a ledger credit for a
+reconciled liability (normal side credit): the rule is "increases the
+account" vs "decreases it," never a fixed table keyed by account type. Contra
+accounts fall out correctly for free, since their `normal_side()` is already
+flipped. See the runnable example on `normalize_sign`'s own doc comment.
+
+`normalize_exponent` handles the separate concern of a source using a
+different number of decimal places than the ledger's chart for the same
+currency code: exact when scaling to more decimal places (always possible),
+and only when scaling to fewer if the dropped digits were already zero —
+otherwise it errors rather than silently truncating real precision. A
+different currency code entirely is always a hard mismatch, never coerced.
+
+`candidate_postings` and `compare_totals` are the two pieces a matcher (Phase
+14) builds on: the former is an inclusive-window slice of a `Ledger`'s own
+postings for one account; the latter sums a statement's lines against a
+signed ledger total (using the same normal-side convention as
+`normalize_sign`) to produce a discrepancy figure before any line-level
+matching happens. `Statement::from_json` deduplicates by line id
+automatically, keeping each id's first occurrence and preserving order —
+exposed separately as `Statement::deduplicated` for statements built by hand.
+
+`RcnError` unifies the crate's per-stage errors (`LoadError`,
+`ExponentError`, the `MoneyError` from totals comparison) so a caller
+orchestrating load → normalise → compare can propagate one error type with
+`?` rather than matching each stage separately.

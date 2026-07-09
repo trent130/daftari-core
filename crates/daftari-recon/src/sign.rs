@@ -27,6 +27,23 @@ pub struct NormalizedAmount {
 /// is always "increases the account" vs "decreases it," not a fixed
 /// debit/credit table. Contra accounts are handled automatically since their
 /// `normal_side()` is already flipped.
+///
+/// ```
+/// use daftari_core::{Currency, Direction, Money};
+/// use daftari_recon::normalize_sign;
+///
+/// let kes = Currency::new("KES", 2).unwrap();
+///
+/// // A deposit (bank credit) into an asset account normalizes to a debit.
+/// let deposit = normalize_sign(Money::new(50_000, kes), Direction::Debit);
+/// assert_eq!(deposit.direction, Direction::Debit);
+/// assert_eq!(deposit.amount, Money::new(50_000, kes));
+///
+/// // A withdrawal (bank debit) normalizes to a credit on that same asset.
+/// let withdrawal = normalize_sign(Money::new(-20_000, kes), Direction::Debit);
+/// assert_eq!(withdrawal.direction, Direction::Credit);
+/// assert_eq!(withdrawal.amount, Money::new(20_000, kes));
+/// ```
 pub fn normalize_sign(statement_amount: Money, account_normal_side: Direction) -> NormalizedAmount {
     if statement_amount.minor_units() >= 0 {
         NormalizedAmount {
