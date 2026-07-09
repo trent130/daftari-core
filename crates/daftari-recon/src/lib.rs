@@ -1,11 +1,13 @@
 //! Bank statement reconciliation for daftari: ingesting external statement
 //! lines, normalising them, and matching them against ledger postings.
 
+mod candidates;
 mod exponent;
 mod line;
 mod sign;
 mod statement;
 
+pub use candidates::candidate_postings;
 pub use exponent::{normalize_exponent, ExponentError};
 pub use line::{StatementLine, StatementLineId};
 pub use sign::{normalize_sign, NormalizedAmount};
