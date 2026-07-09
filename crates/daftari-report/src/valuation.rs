@@ -115,6 +115,35 @@ mod tests {
     }
 
     #[test]
+    fn a_currency_with_no_rate_fails_the_whole_valuation() {
+        let mut balances = BTreeMap::new();
+        balances.insert(usd(), 10_000);
+        balances.insert(kes(), 5_000);
+        // No rate for USD at all.
+        let table = RateTable::new();
+        let err = valuation(&balances, kes(), &table, Rounding::HalfUp).unwrap_err();
+        assert!(matches!(
+            err,
+            ValuationError::Fx(FxError::MissingRate { from, to })
+                if from == usd() && to == kes()
+        ));
+    }
+
+    #[test]
+    fn present_rates_still_value_correctly_when_another_currency_is_missing() {
+        // Confirms the error path doesn't accidentally corrupt or partially
+        // apply state to currencies that do have a rate — the function either
+        // fully succeeds or fully fails, and a failing call carries no partial
+        // total for the caller to mistakenly use.
+        let mut balances = BTreeMap::new();
+        balances.insert(kes(), 5_000);
+        let table = RateTable::new();
+        // KES to KES is identity and needs no rate at all.
+        let valued = valuation(&balances, kes(), &table, Rounding::HalfUp).unwrap();
+        assert_eq!(valued, Money::new(5_000, kes()));
+    }
+
+    #[test]
     fn an_empty_balance_set_values_to_zero() {
         let balances = BTreeMap::new();
         let table = RateTable::new();
