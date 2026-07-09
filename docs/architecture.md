@@ -285,3 +285,56 @@ the zeroed-movement arithmetic to make a redundant close a harmless no-op
 once every account's movement is already zero). Closing one period never
 reopens or alters the balances of any other already-closed period; each
 close only touches movement within its own period's date window.
+
+## Multi-currency valuation and FX gain/loss
+
+`valuation(balances, reporting_currency, rate_table, mode)` converts a set of
+per-currency balances into a single `Money` in one reporting currency. Each
+currency is converted independently through `RateTable::convert` — a balance
+already in the reporting currency passes through via the identity rate with
+no table entry required — and the converted legs are summed in currency-code
+order. A currency with no rate path to the reporting currency fails the whole
+valuation rather than being silently skipped; an incomplete valuation would
+understate the total with no signal that anything was missing. See the
+runnable example on `valuation`'s own doc comment
+(`crates/daftari-report/src/valuation.rs`) for a worked conversion.
+
+**Rounding happens once per leg, not once after summing.** Two one-third
+conversions each rounded up individually can sum to a different total than
+rounding a combined two-thirds once — this is documented and tested
+explicitly (`rounding_happens_per_leg_not_after_summing`), since it is a real
+behavioral choice with a real numeric consequence, not an implementation
+accident.
+
+`DatedRateTable` records a `RateTable` per date for valuing as of a specific
+day. Selection is exact-date only — there is no "most recent prior date"
+fallback; a date with no table recorded errors rather than silently reusing a
+stale rate. Callers who want fallback behavior look up the nearest recorded
+date themselves and decide that explicitly.
+
+`fx_gain_loss(prev, curr)` is `curr − prev` for two valuations already in the
+same reporting currency; mismatched currencies error rather than producing a
+meaningless number. The same subtraction has two different accounting
+meanings depending on what's being compared, so two named wrappers exist:
+`unrealised_fx_gain_loss` (re-valuing the same still-open position at two
+dates — a paper number that can reverse) and `realised_fx_gain_loss`
+(comparing a booked valuation against what actually settled — permanent,
+locked in at settlement). The separate names make the accounting intent
+explicit at the call site even though the arithmetic underneath is identical.
+
+`ValuationSnapshot::build` captures a full valuation pass — every leg's
+converted amount plus the total — as one stable, serializable record, so a
+report can reuse a valuation instead of re-querying rates. Like
+`daftari_store::Snapshot`, it stores currency-keyed data as `(Currency,
+Money)` pairs rather than a `BTreeMap<Currency, Money>`, since `Currency` is
+a compound type and cannot serve as a JSON object key.
+
+**Zero-sum is approximate after valuation, not exact.** A ledger's raw
+balances sum to exactly zero per currency by the double-entry invariant, but
+valuing each account into a single reporting currency introduces one rounding
+step per account per currency — so the valued grand total can drift from zero
+by a small, bounded amount. The bound is loose but provable: every rounding
+mode's error is strictly less than one minor unit per conversion, so the
+total error is strictly less than the number of nonzero account balances
+converted. `zero_sum_valuation.rs` asserts exactly this bound rather than
+exact equality.

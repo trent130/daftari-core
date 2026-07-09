@@ -28,6 +28,25 @@ pub enum ValuationError {
 /// `reporting_currency` in `rate_table` fails the whole valuation with
 /// [`ValuationError::Fx`] rather than being silently skipped: an incomplete
 /// valuation would understate the total without any signal that it happened.
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use daftari_core::{Currency, Money, Rate, RateTable, Rounding};
+/// use daftari_report::valuation;
+///
+/// let kes = Currency::new("KES", 2).unwrap();
+/// let usd = Currency::new("USD", 2).unwrap();
+///
+/// let mut balances = BTreeMap::new();
+/// balances.insert(usd, 10_000); // $100.00
+/// balances.insert(kes, 5_000);  // KES 50.00, already in the reporting currency
+///
+/// let mut rates = RateTable::new();
+/// rates.insert(usd, kes, Rate::new(130, 1).unwrap()); // 1 USD = 130 KES
+///
+/// let total = valuation(&balances, kes, &rates, Rounding::HalfUp).unwrap();
+/// assert_eq!(total, Money::new(1_305_000, kes)); // 13,000.00 + 50.00 KES
+/// ```
 pub fn valuation(
     balances: &BTreeMap<Currency, i128>,
     reporting_currency: Currency,
