@@ -144,6 +144,24 @@ mod tests {
     }
 
     #[test]
+    fn rounding_happens_per_leg_not_after_summing() {
+        // Two different foreign currencies, each converting to an exact 1/3 of
+        // a minor unit at the chosen rate. Rounding *up* per leg gives 1 + 1 =
+        // 2; rounding a single combined exact sum (2/3) up instead would give
+        // only 1. The two-leg result proves rounding is applied at each leg
+        // before summing, exactly as documented on `valuation`.
+        let eur = Currency::new("EUR", 2).unwrap();
+        let mut balances = BTreeMap::new();
+        balances.insert(usd(), 1);
+        balances.insert(eur, 1);
+        let mut table = RateTable::new();
+        table.insert(usd(), kes(), Rate::new(1, 3).unwrap());
+        table.insert(eur, kes(), Rate::new(1, 3).unwrap());
+        let valued = valuation(&balances, kes(), &table, Rounding::Up).unwrap();
+        assert_eq!(valued, Money::new(2, kes()));
+    }
+
+    #[test]
     fn an_empty_balance_set_values_to_zero() {
         let balances = BTreeMap::new();
         let table = RateTable::new();
