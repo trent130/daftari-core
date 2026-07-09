@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/daftari-core", "crates/daftari-store", "crates/daftari-period"]
+members = ["crates/daftari-core", "crates/daftari-store", "crates/daftari-period", "crates/daftari-report"]
 
 [workspace.package]
 edition = "2021"

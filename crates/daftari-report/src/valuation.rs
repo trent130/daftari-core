@@ -1,0 +1,87 @@
+use std::collections::BTreeMap;
+
+use thiserror::Error;
+
+use daftari_core::{Currency, FxError, Money, MoneyError, RateTable, Rounding};
+
+/// Errors produced by [`valuation`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ValuationError {
+    /// A currency in the balance set had no rate to the reporting currency.
+    #[error(transparent)]
+    Fx(#[from] FxError),
+    /// Summing converted legs overflowed `i128` minor units.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
+}
+
+/// Values a set of per-currency balances into a single [`Money`] in
+/// `reporting_currency`, using `rate_table` and rounding each converted leg
+/// with `mode`.
+///
+/// Each currency's balance is converted independently via
+/// [`RateTable::convert`] — which resolves the identity rate for
+/// `reporting_currency` itself without needing a table entry, so a balance
+/// already in the reporting currency passes through unchanged — and the
+/// converted legs are summed in currency-code order (`balances` is a
+/// `BTreeMap`, so this is deterministic). A currency with no path to
+/// `reporting_currency` in `rate_table` fails the whole valuation with
+/// [`ValuationError::Fx`] rather than being silently skipped: an incomplete
+/// valuation would understate the total without any signal that it happened.
+pub fn valuation(
+    balances: &BTreeMap<Currency, i128>,
+    reporting_currency: Currency,
+    rate_table: &RateTable,
+    mode: Rounding,
+) -> Result<Money, ValuationError> {
+    let mut total = Money::zero(reporting_currency);
+    for (&currency, &minor_units) in balances {
+        let leg = Money::new(minor_units, currency);
+        let valued = rate_table.convert(&leg, reporting_currency, mode)?;
+        total = total.add(&valued)?;
+    }
+    Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use daftari_core::Rate;
+
+    fn kes() -> Currency {
+        Currency::new("KES", 2).unwrap()
+    }
+
+    fn usd() -> Currency {
+        Currency::new("USD", 2).unwrap()
+    }
+
+    #[test]
+    fn a_single_foreign_balance_is_valued_at_the_table_rate() {
+        let mut balances = BTreeMap::new();
+        balances.insert(usd(), 10_000); // $100.00
+        let mut table = RateTable::new();
+        // 1 USD = 130 KES.
+        table.insert(usd(), kes(), Rate::new(130, 1).unwrap());
+        let valued = valuation(&balances, kes(), &table, Rounding::HalfUp).unwrap();
+        assert_eq!(valued, Money::new(1_300_000, kes()));
+    }
+
+    #[test]
+    fn a_balance_already_in_the_reporting_currency_is_unchanged() {
+        let mut balances = BTreeMap::new();
+        balances.insert(kes(), 50_000);
+        // No rate entries at all; identity resolution must still work.
+        let table = RateTable::new();
+        let valued = valuation(&balances, kes(), &table, Rounding::HalfUp).unwrap();
+        assert_eq!(valued, Money::new(50_000, kes()));
+    }
+
+    #[test]
+    fn an_empty_balance_set_values_to_zero() {
+        let balances = BTreeMap::new();
+        let table = RateTable::new();
+        let valued = valuation(&balances, kes(), &table, Rounding::HalfUp).unwrap();
+        assert_eq!(valued, Money::zero(kes()));
+    }
+}
