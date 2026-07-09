@@ -82,7 +82,20 @@ impl Statement {
             account: repr.account,
             currency,
             lines,
-        })
+        }
+        .deduplicated())
+    }
+
+    /// Drops every line whose id repeats one already seen, keeping only the
+    /// first occurrence of each id and preserving the original relative order
+    /// of the lines that remain. Called automatically by
+    /// [`Statement::from_json`], so an imported statement is always
+    /// deduplicated; exposed separately for statements built by hand via
+    /// [`Statement::new`].
+    pub fn deduplicated(mut self) -> Self {
+        let mut seen = std::collections::BTreeSet::new();
+        self.lines.retain(|line| seen.insert(line.id().clone()));
+        self
     }
 }
 
@@ -165,6 +178,44 @@ mod tests {
             Statement::from_json(json),
             Err(LoadError::Malformed(_))
         ));
+    }
+
+    #[test]
+    fn a_repeated_id_is_dropped_keeping_the_first_occurrence() {
+        let statement = Statement::new(
+            AccountId(1),
+            kes(),
+            vec![line("A", 100), line("B", 200), line("A", 999)],
+        )
+        .deduplicated();
+        let ids: Vec<&str> = statement.lines().iter().map(|l| l.id().as_str()).collect();
+        assert_eq!(ids, ["A", "B"]);
+        // The kept "A" is the first occurrence's amount, not the duplicate's.
+        assert_eq!(statement.lines()[0].amount(), Money::new(100, kes()));
+    }
+
+    #[test]
+    fn distinct_ids_are_all_kept_in_original_order() {
+        let statement = Statement::new(
+            AccountId(1),
+            kes(),
+            vec![line("C", 300), line("A", 100), line("B", 200)],
+        )
+        .deduplicated();
+        let ids: Vec<&str> = statement.lines().iter().map(|l| l.id().as_str()).collect();
+        assert_eq!(ids, ["C", "A", "B"]);
+    }
+
+    #[test]
+    fn loading_from_json_deduplicates_automatically() {
+        let json = r#"{"account": 2, "currency": {"code": "KES", "exponent": 2},
+            "lines": [
+                {"id": "X", "date": "2024-06-01", "amount": 100, "reference": "r1", "raw": "raw1"},
+                {"id": "X", "date": "2024-06-02", "amount": 200, "reference": "r2", "raw": "raw2"}
+            ]}"#;
+        let statement = Statement::from_json(json).unwrap();
+        assert_eq!(statement.lines().len(), 1);
+        assert_eq!(statement.lines()[0].reference(), "r1");
     }
 
     #[test]
