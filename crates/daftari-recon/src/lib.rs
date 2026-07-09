@@ -5,4 +5,4 @@ mod line;
 mod statement;
 
 pub use line::{StatementLine, StatementLineId};
-pub use statement::Statement;
+pub use statement::{LoadError, Statement};

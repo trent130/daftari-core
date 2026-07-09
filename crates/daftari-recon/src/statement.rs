@@ -1,6 +1,17 @@
-use daftari_core::{AccountId, Currency};
+use serde::Deserialize;
+use thiserror::Error;
 
-use crate::line::StatementLine;
+use daftari_core::{AccountId, Currency, Date, Money};
+
+use crate::line::{StatementLine, StatementLineId};
+
+/// Error produced when loading a [`Statement`] from a fixture.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum LoadError {
+    /// The fixture was not valid JSON, or not in the expected shape.
+    #[error("malformed statement fixture: {0}")]
+    Malformed(String),
+}
 
 /// A full external statement for one ledger account: every line the source
 /// reported, in the order the source gave them.
@@ -41,6 +52,54 @@ impl Statement {
     pub fn lines(&self) -> &[StatementLine] {
         &self.lines
     }
+
+    /// Loads a statement from a JSON fixture: an object with `account`,
+    /// `currency`, and a `lines` array, each line an object with `id`,
+    /// `date`, `amount` (minor units, in the statement's own currency and
+    /// sign convention), `reference`, and `raw`. Lines load in file order,
+    /// matching `Statement`'s own order-preservation. A malformed fixture —
+    /// invalid JSON, a missing field, or a line whose amount isn't an
+    /// integer — is rejected as [`LoadError::Malformed`] with no partial
+    /// statement returned.
+    pub fn from_json(json: &str) -> Result<Self, LoadError> {
+        let repr: StatementRepr =
+            serde_json::from_str(json).map_err(|e| LoadError::Malformed(e.to_string()))?;
+        let currency = repr.currency;
+        let lines = repr
+            .lines
+            .into_iter()
+            .map(|line| {
+                StatementLine::new(
+                    line.id,
+                    line.date,
+                    Money::new(line.amount, currency),
+                    line.reference,
+                    line.raw,
+                )
+            })
+            .collect();
+        Ok(Self {
+            account: repr.account,
+            currency,
+            lines,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct StatementRepr {
+    account: AccountId,
+    currency: Currency,
+    lines: Vec<StatementLineRepr>,
+}
+
+#[derive(Deserialize)]
+struct StatementLineRepr {
+    id: StatementLineId,
+    date: Date,
+    amount: i128,
+    reference: String,
+    raw: String,
 }
 
 #[cfg(test)]
@@ -81,6 +140,31 @@ mod tests {
         );
         let ids: Vec<&str> = statement.lines().iter().map(|l| l.id().as_str()).collect();
         assert_eq!(ids, ["C", "A", "B"]);
+    }
+
+    #[test]
+    fn a_statement_loads_from_a_valid_fixture() {
+        let json = include_str!("../../../fixtures/statement.json");
+        let statement = Statement::from_json(json).unwrap();
+        assert_eq!(statement.account(), AccountId(2));
+        assert_eq!(statement.currency(), kes());
+        assert_eq!(statement.lines().len(), 3);
+        assert_eq!(statement.lines()[0].id().as_str(), "TXN-001");
+    }
+
+    #[test]
+    fn a_malformed_fixture_is_rejected() {
+        assert!(matches!(
+            Statement::from_json("not json"),
+            Err(LoadError::Malformed(_))
+        ));
+        // Missing required field "reference" on the single line.
+        let json = r#"{"account": 1, "currency": {"code": "KES", "exponent": 2},
+            "lines": [{"id": "A", "date": "2024-06-15", "amount": 100, "raw": "x"}]}"#;
+        assert!(matches!(
+            Statement::from_json(json),
+            Err(LoadError::Malformed(_))
+        ));
     }
 
     #[test]
