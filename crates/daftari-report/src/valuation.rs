@@ -78,6 +78,43 @@ mod tests {
     }
 
     #[test]
+    fn three_currencies_sum_into_one_reporting_total() {
+        let eur = Currency::new("EUR", 2).unwrap();
+        let mut balances = BTreeMap::new();
+        balances.insert(usd(), 10_000); // $100.00
+        balances.insert(eur, 5_000); // €50.00
+        balances.insert(kes(), 20_000); // KES 200.00
+        let mut table = RateTable::new();
+        table.insert(usd(), kes(), Rate::new(130, 1).unwrap());
+        table.insert(eur, kes(), Rate::new(140, 1).unwrap());
+        let valued = valuation(&balances, kes(), &table, Rounding::HalfUp).unwrap();
+        // 100 USD -> 13,000 KES; 50 EUR -> 7,000 KES; plus 200 KES native.
+        assert_eq!(valued, Money::new(1_300_000 + 700_000 + 20_000, kes()));
+    }
+
+    #[test]
+    fn summation_order_does_not_depend_on_insertion_order() {
+        let eur = Currency::new("EUR", 2).unwrap();
+        let mut table = RateTable::new();
+        table.insert(usd(), kes(), Rate::new(130, 1).unwrap());
+        table.insert(eur, kes(), Rate::new(140, 1).unwrap());
+
+        let mut inserted_forward = BTreeMap::new();
+        inserted_forward.insert(usd(), 10_000);
+        inserted_forward.insert(eur, 5_000);
+        inserted_forward.insert(kes(), 20_000);
+
+        let mut inserted_backward = BTreeMap::new();
+        inserted_backward.insert(kes(), 20_000);
+        inserted_backward.insert(eur, 5_000);
+        inserted_backward.insert(usd(), 10_000);
+
+        let a = valuation(&inserted_forward, kes(), &table, Rounding::HalfUp).unwrap();
+        let b = valuation(&inserted_backward, kes(), &table, Rounding::HalfUp).unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
     fn an_empty_balance_set_values_to_zero() {
         let balances = BTreeMap::new();
         let table = RateTable::new();
