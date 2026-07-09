@@ -6,9 +6,11 @@ mod exponent;
 mod line;
 mod sign;
 mod statement;
+mod totals;
 
 pub use candidates::candidate_postings;
 pub use exponent::{normalize_exponent, ExponentError};
 pub use line::{StatementLine, StatementLineId};
 pub use sign::{normalize_sign, NormalizedAmount};
 pub use statement::{LoadError, Statement};
+pub use totals::{compare_totals, TotalsComparison};
