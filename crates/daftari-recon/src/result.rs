@@ -29,6 +29,48 @@ pub struct ReconResult {
 /// makes the result depend only on the statement and ledger data, not on
 /// how a caller happened to hand them in — shuffling `lines` (or the order
 /// `candidates` were built in) produces an identical `ReconResult`.
+///
+/// ```
+/// use daftari_core::{ChartOfAccounts, Currency, Date, Direction, Money, Timestamp};
+/// use daftari_recon::{build_candidates, reconcile, MatchConfig, StatementLine, StatementLineId};
+/// use daftari_store::{FixedClock, IdGenerator, Ledger};
+///
+/// # let chart_json = r#"[
+/// #   {"id": 10, "code": "1010", "name": "Cash", "type": "asset"},
+/// #   {"id": 40, "code": "4000", "name": "Revenue", "type": "revenue"}
+/// # ]"#;
+/// let chart = ChartOfAccounts::from_json(chart_json).unwrap();
+/// let mut ledger = Ledger::new(chart, FixedClock(Timestamp(0)), IdGenerator::new(1));
+/// let till = ledger.chart().get_by_code("1010").unwrap().id();
+/// let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+/// let kes = Currency::new("KES", 2).unwrap();
+///
+/// let draft = ledger
+///     .draft(Date::new(2024, 6, 15).unwrap(), "consulting fee")
+///     .debit(till, Money::new(50_000, kes))
+///     .credit(revenue, Money::new(50_000, kes));
+/// ledger.post(draft).unwrap();
+///
+/// let candidates = build_candidates(
+///     &ledger,
+///     till,
+///     Date::new(2024, 6, 1).unwrap(),
+///     Date::new(2024, 6, 30).unwrap(),
+///     Direction::Debit,
+/// );
+/// let lines = vec![StatementLine::new(
+///     StatementLineId::new("TXN-1"),
+///     Date::new(2024, 6, 15).unwrap(),
+///     Money::new(50_000, kes),
+///     "consulting fee",
+///     "raw line text",
+/// )];
+/// let config = MatchConfig { tolerance: 0, window_days: 0, max_group_size: 2 };
+/// let result = reconcile(&lines, &candidates, &config);
+/// assert_eq!(result.matched.len(), 1);
+/// assert!(result.unmatched_statement.is_empty());
+/// assert!(result.unmatched_ledger.is_empty());
+/// ```
 pub fn reconcile(
     lines: &[StatementLine],
     candidates: &[MatchCandidate],

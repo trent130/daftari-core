@@ -380,3 +380,39 @@ exposed separately as `Statement::deduplicated` for statements built by hand.
 `ExponentError`, the `MoneyError` from totals comparison) so a caller
 orchestrating load → normalise → compare can propagate one error type with
 `?` rather than matching each stage separately.
+
+## Reconciliation: matching engine
+
+Matching is layered as independent filters composed by one orchestrator,
+rather than one large function: `exact_candidates` (amount, date, and
+narration all agree exactly), `tolerance_candidates` (amount within a
+minor-unit tolerance, same currency, date and narration not considered),
+`date_window_candidates` (value date within ±N days of the statement date),
+and `group_candidates` (a many-to-one subset of postings summing exactly to
+one statement line, searched in bounded group sizes for a deterministic,
+smallest-and-earliest result). Each filter is independently testable and
+composable; `match_line` combines them into one per-line attempt — exact,
+then tolerance, then grouped, all restricted to the date window first — and
+`reconcile` runs that over a whole statement.
+
+**Selection is deterministic in two independent ways.** `pick_best` chooses
+among several single-posting candidates by lowest sequence number, so the
+result never depends on what order a filter happened to enumerate matches in.
+`reconcile` itself processes statement lines in ascending `StatementLineId`
+order, not the order given by the caller — so shuffling the input statement
+lines (or the order a ledger's postings were originally recorded in) produces
+a byte-for-byte identical `ReconResult`. See the runnable example on
+`reconcile`'s own doc comment for a complete worked reconciliation, and
+`tests/order_independence.rs` for the property proven directly.
+
+**Consumption is tracked across the whole run, not just within one line's
+search.** `match_line` takes a shared `used: &mut BTreeSet<u64>` of already-
+claimed posting sequence numbers; once a posting is claimed by one match, no
+later statement line in the same run can claim it again — a second line
+asking for an already-consumed amount is reported as unmatched rather than
+double-counting the same posting.
+
+`ReconResult` reports all three outcomes: `matched` (in line-processing
+order), `unmatched_statement` (statement lines nothing matched), and
+`unmatched_ledger` (postings no match claimed, sorted by sequence number) —
+so a caller sees the full picture, not just the successes.
