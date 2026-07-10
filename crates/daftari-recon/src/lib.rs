@@ -2,6 +2,7 @@
 //! lines, normalising them, and matching them against ledger postings.
 
 mod candidates;
+mod engine;
 mod error;
 mod exponent;
 mod line;
@@ -11,6 +12,7 @@ mod statement;
 mod totals;
 
 pub use candidates::candidate_postings;
+pub use engine::{build_candidates, exact_candidates, MatchCandidate};
 pub use error::RcnError;
 pub use exponent::{normalize_exponent, ExponentError};
 pub use line::{StatementLine, StatementLineId};

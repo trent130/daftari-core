@@ -1,0 +1,154 @@
+use daftari_core::{AccountId, Date, Direction, Money};
+use daftari_store::{Clock, Event, Ledger};
+
+use crate::line::StatementLine;
+
+/// A ledger posting prepared for matching: its amount already re-signed into
+/// the reconciled account's own statement-sign convention (see
+/// `normalize_sign`'s doc for the underlying rule — this is that same
+/// convention applied in the other direction, from ledger to statement), and
+/// its parent entry's narration carried alongside it for reference matching.
+/// Owned, so it outlives the `Ledger` borrow used to build it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatchCandidate {
+    /// The log sequence number of the entry the posting belongs to.
+    pub seq: u64,
+    /// The posting's own value date.
+    pub value_date: Date,
+    /// The posting's amount, signed to match the statement's own convention
+    /// (positive if the posting is on the account's normal side, negative
+    /// otherwise).
+    pub signed_amount: Money,
+    /// The parent journal entry's narration, used for reference matching.
+    pub narration: String,
+}
+
+/// Builds the candidate set for matching: every posting against `account`
+/// with `from <= value_date <= to`, each carrying its statement-signed amount
+/// and its entry's narration. Ordered by `(value_date, seq)`, the same order
+/// `Ledger::postings_for` uses.
+pub fn build_candidates<C: Clock>(
+    ledger: &Ledger<C>,
+    account: AccountId,
+    from: Date,
+    to: Date,
+    normal_side: Direction,
+) -> Vec<MatchCandidate> {
+    ledger
+        .postings_for(account)
+        .into_iter()
+        .filter(|(_, posting)| from <= posting.value_date() && posting.value_date() <= to)
+        .map(|(seq, posting)| {
+            let signed_amount = if posting.direction() == normal_side {
+                *posting.amount()
+            } else {
+                Money::new(-posting.amount().minor_units(), posting.amount().currency())
+            };
+            let narration = entry_narration(ledger, seq);
+            MatchCandidate {
+                seq,
+                value_date: posting.value_date(),
+                signed_amount,
+                narration,
+            }
+        })
+        .collect()
+}
+
+fn entry_narration<C: Clock>(ledger: &Ledger<C>, seq: u64) -> String {
+    ledger
+        .log()
+        .iter()
+        .find(|sequenced| sequenced.seq == seq)
+        .map(|sequenced| {
+            let Event::EntryPosted { entry, .. } = &sequenced.event;
+            entry.narration().to_string()
+        })
+        .unwrap_or_default()
+}
+
+/// Returns every candidate whose amount, date, and narration all agree
+/// exactly with `line` — amount compared as signed `Money` (so currency
+/// mismatches never match), date by exact equality, and narration by exact
+/// string equality against `line.reference()`.
+pub fn exact_candidates<'a>(
+    line: &StatementLine,
+    candidates: &'a [MatchCandidate],
+) -> Vec<&'a MatchCandidate> {
+    candidates
+        .iter()
+        .filter(|c| {
+            c.signed_amount == line.amount()
+                && c.value_date == line.date()
+                && c.narration == line.reference()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::line::StatementLineId;
+    use daftari_core::{ChartOfAccounts, Currency, Money, Timestamp};
+    use daftari_store::{FixedClock, IdGenerator};
+
+    fn kes() -> Currency {
+        Currency::new("KES", 2).unwrap()
+    }
+
+    fn d(month: u8, day: u8) -> Date {
+        Date::new(2024, month, day).unwrap()
+    }
+
+    fn chart() -> ChartOfAccounts {
+        ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap()
+    }
+
+    fn line(id: &str, date: Date, amount: i128, reference: &str) -> StatementLine {
+        StatementLine::new(
+            StatementLineId::new(id),
+            date,
+            Money::new(amount, kes()),
+            reference,
+            "raw",
+        )
+    }
+
+    fn ledger_with_one_entry() -> (Ledger<FixedClock>, AccountId) {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(d(6, 15), "Consulting fee")
+            .debit(till, Money::new(50_000, kes()))
+            .credit(revenue, Money::new(50_000, kes()));
+        ledger.post(draft).unwrap();
+        (ledger, till)
+    }
+
+    #[test]
+    fn an_exact_hit_matches_on_amount_date_and_reference() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        let stmt_line = line("TXN-1", d(6, 15), 50_000, "Consulting fee");
+        let hits = exact_candidates(&stmt_line, &candidates);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].seq, 0);
+    }
+
+    #[test]
+    fn an_amount_mismatch_is_not_an_exact_hit() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        let stmt_line = line("TXN-1", d(6, 15), 49_999, "Consulting fee");
+        assert!(exact_candidates(&stmt_line, &candidates).is_empty());
+    }
+
+    #[test]
+    fn a_reference_mismatch_is_not_an_exact_hit() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        let stmt_line = line("TXN-1", d(6, 15), 50_000, "Different narration entirely");
+        assert!(exact_candidates(&stmt_line, &candidates).is_empty());
+    }
+}
