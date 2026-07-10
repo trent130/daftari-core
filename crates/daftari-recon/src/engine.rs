@@ -85,6 +85,26 @@ pub fn exact_candidates<'a>(
         .collect()
 }
 
+/// Returns every candidate whose amount is within `tolerance` minor units of
+/// `line`'s amount, in the same currency — date and narration are not
+/// considered here (see `build_candidates`'s date-window filtering and
+/// `exact_candidates` for those). A currency mismatch never matches
+/// regardless of tolerance, since minor units are only comparable within one
+/// currency.
+pub fn tolerance_candidates<'a>(
+    line: &StatementLine,
+    candidates: &'a [MatchCandidate],
+    tolerance: i128,
+) -> Vec<&'a MatchCandidate> {
+    candidates
+        .iter()
+        .filter(|c| {
+            c.signed_amount.currency() == line.amount().currency()
+                && (c.signed_amount.minor_units() - line.amount().minor_units()).abs() <= tolerance
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +170,40 @@ mod tests {
         let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
         let stmt_line = line("TXN-1", d(6, 15), 50_000, "Different narration entirely");
         assert!(exact_candidates(&stmt_line, &candidates).is_empty());
+    }
+
+    #[test]
+    fn an_amount_within_tolerance_matches() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // Posted amount is 50,000; statement says 49,998, tolerance is 5.
+        let stmt_line = line("TXN-1", d(6, 15), 49_998, "whatever");
+        let hits = tolerance_candidates(&stmt_line, &candidates, 5);
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn an_amount_just_outside_tolerance_does_not_match() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // Off by 6, tolerance is 5.
+        let stmt_line = line("TXN-1", d(6, 15), 49_994, "whatever");
+        assert!(tolerance_candidates(&stmt_line, &candidates, 5).is_empty());
+    }
+
+    #[test]
+    fn a_currency_mismatch_never_matches_regardless_of_tolerance() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        let usd = Currency::new("USD", 2).unwrap();
+        let stmt_line = StatementLine::new(
+            StatementLineId::new("TXN-1"),
+            d(6, 15),
+            Money::new(50_000, usd),
+            "whatever",
+            "raw",
+        );
+        // Even with an enormous tolerance, different currencies never match.
+        assert!(tolerance_candidates(&stmt_line, &candidates, 1_000_000).is_empty());
     }
 }
