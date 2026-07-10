@@ -105,6 +105,22 @@ pub fn tolerance_candidates<'a>(
         .collect()
 }
 
+/// Returns every candidate whose value date is within `window_days` days of
+/// `line`'s date in either direction — `line.date().days_between(&candidate)`
+/// has absolute value at most `window_days`. A window of `0` requires an
+/// exact date match; the boundary day itself (exactly `window_days` away) is
+/// included.
+pub fn date_window_candidates<'a>(
+    line: &StatementLine,
+    candidates: &'a [MatchCandidate],
+    window_days: i64,
+) -> Vec<&'a MatchCandidate> {
+    candidates
+        .iter()
+        .filter(|c| line.date().days_between(&c.value_date).abs() <= window_days)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +221,33 @@ mod tests {
         );
         // Even with an enormous tolerance, different currencies never match.
         assert!(tolerance_candidates(&stmt_line, &candidates, 1_000_000).is_empty());
+    }
+
+    #[test]
+    fn a_candidate_inside_the_window_matches() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // Posted on the 15th; statement line dated the 17th, window ±3 days.
+        let stmt_line = line("TXN-1", d(6, 17), 50_000, "whatever");
+        let hits = date_window_candidates(&stmt_line, &candidates, 3);
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn a_candidate_exactly_on_the_window_edge_is_included() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // Posted on the 15th; statement dated the 18th, window exactly ±3.
+        let stmt_line = line("TXN-1", d(6, 18), 50_000, "whatever");
+        assert_eq!(date_window_candidates(&stmt_line, &candidates, 3).len(), 1);
+    }
+
+    #[test]
+    fn a_candidate_outside_the_window_is_excluded() {
+        let (ledger, till) = ledger_with_one_entry();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // Posted on the 15th; statement dated the 19th, window ±3 excludes it.
+        let stmt_line = line("TXN-1", d(6, 19), 50_000, "whatever");
+        assert!(date_window_candidates(&stmt_line, &candidates, 3).is_empty());
     }
 }
