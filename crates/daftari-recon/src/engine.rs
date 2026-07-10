@@ -191,6 +191,16 @@ fn find_combination_summing_to<'a>(
     recurse(pool, 0, size, 0, target, &mut Vec::new())
 }
 
+/// Deterministically picks one candidate from a set that all qualify for the
+/// same statement line (however they qualified — exact, tolerance, or as a
+/// same-sized alternative grouping): the one with the lowest sequence number.
+/// Because this compares `seq` rather than trusting caller-provided order,
+/// the result does not depend on what order `qualifying` was built in —
+/// shuffling the input yields the same pick.
+pub fn pick_best<'a>(qualifying: &[&'a MatchCandidate]) -> Option<&'a MatchCandidate> {
+    qualifying.iter().min_by_key(|c| c.seq).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +364,25 @@ mod tests {
         // 300 + 200 = 500, not 499 or 501 — no subset sums to these.
         let stmt_line = line("TXN-1", d(6, 15), 499, "batch");
         assert!(group_candidates(&stmt_line, &candidates, 4).is_none());
+    }
+
+    #[test]
+    fn pick_best_chooses_the_lowest_sequence_number() {
+        let (ledger, till) = ledger_with_two_entries();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        let refs: Vec<&MatchCandidate> = candidates.iter().collect();
+        let picked = pick_best(&refs).unwrap();
+        assert_eq!(picked.seq, 0);
+    }
+
+    #[test]
+    fn pick_best_is_independent_of_input_order() {
+        let (ledger, till) = ledger_with_two_entries();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        let forward: Vec<&MatchCandidate> = candidates.iter().collect();
+        let mut backward = forward.clone();
+        backward.reverse();
+        assert_eq!(pick_best(&forward), pick_best(&backward));
+        assert_eq!(pick_best(&forward).unwrap().seq, 0);
     }
 }
