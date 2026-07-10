@@ -121,6 +121,76 @@ pub fn date_window_candidates<'a>(
         .collect()
 }
 
+/// Searches for a group of candidates whose signed amounts sum exactly to
+/// `line`'s amount — the "many-to-one" case where several postings together
+/// account for one statement line (e.g. several small deposits the bank
+/// batches into one settlement line, split the other way).
+///
+/// Searches group sizes `2..=max_group_size` in increasing order, and within
+/// each size, combinations in ascending-seq order — so the result is
+/// deterministic: the smallest, earliest-sequenced qualifying group is
+/// returned. `max_group_size` bounds the search deliberately (subset-sum is
+/// combinatorial); a real match spanning more postings than the cap won't be
+/// found, and this returns `None` rather than searching indefinitely. A
+/// currency mismatch is filtered out before searching, same as
+/// `tolerance_candidates`.
+pub fn group_candidates<'a>(
+    line: &StatementLine,
+    candidates: &'a [MatchCandidate],
+    max_group_size: usize,
+) -> Option<Vec<&'a MatchCandidate>> {
+    let mut pool: Vec<&MatchCandidate> = candidates
+        .iter()
+        .filter(|c| c.signed_amount.currency() == line.amount().currency())
+        .collect();
+    pool.sort_by_key(|c| c.seq);
+    let target = line.amount().minor_units();
+
+    for size in 2..=max_group_size.min(pool.len()) {
+        if let Some(group) = find_combination_summing_to(&pool, size, target) {
+            return Some(group);
+        }
+    }
+    None
+}
+
+/// Recursively searches combinations of exactly `size` items from `pool`, in
+/// index order, for one whose minor units sum to `target`.
+fn find_combination_summing_to<'a>(
+    pool: &[&'a MatchCandidate],
+    size: usize,
+    target: i128,
+) -> Option<Vec<&'a MatchCandidate>> {
+    fn recurse<'a>(
+        pool: &[&'a MatchCandidate],
+        start: usize,
+        remaining: usize,
+        running: i128,
+        target: i128,
+        chosen: &mut Vec<&'a MatchCandidate>,
+    ) -> Option<Vec<&'a MatchCandidate>> {
+        if remaining == 0 {
+            return (running == target).then(|| chosen.clone());
+        }
+        for i in start..pool.len() {
+            chosen.push(pool[i]);
+            if let Some(found) = recurse(
+                pool,
+                i + 1,
+                remaining - 1,
+                running + pool[i].signed_amount.minor_units(),
+                target,
+                chosen,
+            ) {
+                return Some(found);
+            }
+            chosen.pop();
+        }
+        None
+    }
+    recurse(pool, 0, size, 0, target, &mut Vec::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +319,40 @@ mod tests {
         // Posted on the 15th; statement dated the 19th, window ±3 excludes it.
         let stmt_line = line("TXN-1", d(6, 19), 50_000, "whatever");
         assert!(date_window_candidates(&stmt_line, &candidates, 3).is_empty());
+    }
+
+    fn ledger_with_two_entries() -> (Ledger<FixedClock>, AccountId) {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for amount in [300, 200] {
+            let draft = ledger
+                .draft(d(6, 15), "partial settlement")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+        (ledger, till)
+    }
+
+    #[test]
+    fn two_postings_summing_to_the_line_form_a_group() {
+        let (ledger, till) = ledger_with_two_entries();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // 300 + 200 = 500, the batched settlement line.
+        let stmt_line = line("TXN-1", d(6, 15), 500, "batch");
+        let group = group_candidates(&stmt_line, &candidates, 4).unwrap();
+        assert_eq!(group.len(), 2);
+        let total: i128 = group.iter().map(|c| c.signed_amount.minor_units()).sum();
+        assert_eq!(total, 500);
+    }
+
+    #[test]
+    fn a_partial_group_that_does_not_sum_exactly_is_no_match() {
+        let (ledger, till) = ledger_with_two_entries();
+        let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
+        // 300 + 200 = 500, not 499 or 501 — no subset sums to these.
+        let stmt_line = line("TXN-1", d(6, 15), 499, "batch");
+        assert!(group_candidates(&stmt_line, &candidates, 4).is_none());
     }
 }

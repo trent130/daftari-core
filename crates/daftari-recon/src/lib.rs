@@ -13,8 +13,8 @@ mod totals;
 
 pub use candidates::candidate_postings;
 pub use engine::{
-    build_candidates, date_window_candidates, exact_candidates, tolerance_candidates,
-    MatchCandidate,
+    build_candidates, date_window_candidates, exact_candidates, group_candidates,
+    tolerance_candidates, MatchCandidate,
 };
 pub use error::RcnError;
 pub use exponent::{normalize_exponent, ExponentError};
