@@ -13,6 +13,28 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
     lexer.run()
 }
 
+/// Computes the 1-based `(line, column)` of a byte offset into `source`.
+/// Lines are separated by `\n`; column counts characters (not bytes) since
+/// the start of the line, so multi-byte UTF-8 is measured correctly.
+///
+/// This is computed on demand from a byte offset rather than tracked
+/// per-token: `Span` already carries exact byte offsets, which are enough to
+/// recover line/column for an error message without every token paying the
+/// cost of tracking it during the hot lexing loop.
+pub fn line_col(source: &str, offset: usize) -> (usize, usize) {
+    let mut line = 1;
+    let mut col = 1;
+    for c in source[..offset.min(source.len())].chars() {
+        if c == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    (line, col)
+}
+
 struct Lexer<'a> {
     source: &'a str,
     bytes: &'a [u8],
@@ -449,5 +471,35 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn line_col_at_the_very_start_is_one_one() {
+        assert_eq!(line_col("account", 0), (1, 1));
+    }
+
+    #[test]
+    fn line_col_advances_by_column_within_the_first_line() {
+        assert_eq!(line_col("abc def", 4), (1, 5));
+    }
+
+    #[test]
+    fn line_col_resets_column_after_each_newline() {
+        let source = "line one\nline two\nline three";
+        // Offset 9 is the 'l' at the start of "line two".
+        assert_eq!(line_col(source, 9), (2, 1));
+        // Offset 14 is five characters into "line two".
+        assert_eq!(line_col(source, 14), (2, 6));
+        // Offset 18 is the start of "line three".
+        assert_eq!(line_col(source, 18), (3, 1));
+    }
+
+    #[test]
+    fn tokens_after_a_newline_report_the_correct_line_via_their_span() {
+        let source = "where\naccount";
+        let tokens = tokenize(source).unwrap();
+        // tokens[1] is "account" on the second line.
+        let (line, col) = line_col(source, tokens[1].span.start);
+        assert_eq!((line, col), (2, 1));
     }
 }

@@ -7,5 +7,5 @@ mod lexer;
 mod token;
 
 pub use error::LexError;
-pub use lexer::tokenize;
+pub use lexer::{line_col, tokenize};
 pub use token::{Keyword, Span, Token, TokenKind};
