@@ -44,6 +44,9 @@ impl<'a> Lexer<'a> {
                 Some(c) if c.is_ascii_digit() => {
                     tokens.push(self.lex_number_or_date(start)?);
                 }
+                Some('"') => {
+                    tokens.push(self.lex_string(start)?);
+                }
                 Some(_) => {
                     // Unrecognised bytes are skipped for now; later subphases
                     // (operators, literals, error reporting) will claim them.
@@ -99,7 +102,65 @@ impl<'a> Lexer<'a> {
             })
     }
 
-    /// Consumes a run of ASCII digits starting at the current position,
+    /// Lexes a `"..."` string literal starting at the opening quote (already
+    /// at `start`), resolving `\"` and `\\` escapes. Errors with
+    /// [`LexError::UnterminatedString`] if the input ends before a closing
+    /// quote is found.
+    fn lex_string(&mut self, start: usize) -> Result<Token, LexError> {
+        self.pos += 1; // opening quote
+        let mut value = String::new();
+        loop {
+            match self.peek() {
+                None => {
+                    return Err(LexError::UnterminatedString {
+                        span: Span::new(start, self.pos),
+                    });
+                }
+                Some('"') => {
+                    self.pos += 1;
+                    break;
+                }
+                Some('\\') => {
+                    self.pos += 1;
+                    match self.peek() {
+                        Some('"') => {
+                            value.push('"');
+                            self.pos += 1;
+                        }
+                        Some('\\') => {
+                            value.push('\\');
+                            self.pos += 1;
+                        }
+                        Some(other) => {
+                            // An unrecognised escape keeps the backslash and
+                            // the following character literally, rather than
+                            // erroring — the grammar only defines two
+                            // escapes, and treating anything else literally
+                            // is simpler than growing an escape table for
+                            // characters this DSL has no use for yet.
+                            value.push('\\');
+                            value.push(other);
+                            self.pos += other.len_utf8();
+                        }
+                        None => {
+                            return Err(LexError::UnterminatedString {
+                                span: Span::new(start, self.pos),
+                            });
+                        }
+                    }
+                }
+                Some(c) => {
+                    value.push(c);
+                    self.pos += c.len_utf8();
+                }
+            }
+        }
+        Ok(Token::new(
+            TokenKind::Str(value),
+            Span::new(start, self.pos),
+        ))
+    }
+
     /// returning how many were consumed.
     fn consume_digits(&mut self) -> usize {
         let start = self.pos;
@@ -257,14 +318,47 @@ mod tests {
     #[test]
     fn a_date_with_a_nonexistent_day_errors_with_a_span() {
         let err = tokenize("2024-02-30").unwrap_err();
-        match err {
-            LexError::MalformedDate { span, .. } => assert_eq!(span, Span::new(0, 10)),
-        }
+        assert!(matches!(err, LexError::MalformedDate { span, .. } if span == Span::new(0, 10)));
     }
 
     #[test]
     fn a_bare_four_digit_number_is_still_a_plain_int() {
         // No trailing '-', so this must not be mistaken for a date attempt.
         assert_eq!(kinds("2024"), vec![TokenKind::Int(2024), TokenKind::Eof]);
+    }
+
+    #[test]
+    fn a_simple_string_literal_lexes_with_quotes_stripped() {
+        assert_eq!(
+            kinds(r#""hello""#),
+            vec![TokenKind::Str("hello".into()), TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn an_escaped_quote_is_resolved_to_a_literal_quote() {
+        assert_eq!(
+            kinds(r#""say \"hi\"""#),
+            vec![TokenKind::Str("say \"hi\"".into()), TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn an_escaped_backslash_is_resolved_to_a_literal_backslash() {
+        assert_eq!(
+            kinds(r#""back\\slash""#),
+            vec![TokenKind::Str("back\\slash".into()), TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn an_unterminated_string_errors_with_a_span() {
+        let err = tokenize(r#""never closed"#).unwrap_err();
+        assert_eq!(
+            err,
+            LexError::UnterminatedString {
+                span: Span::new(0, 13)
+            }
+        );
     }
 }

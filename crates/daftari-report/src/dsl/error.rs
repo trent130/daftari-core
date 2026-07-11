@@ -15,4 +15,11 @@ pub enum LexError {
         /// Why the date was rejected.
         reason: String,
     },
+    /// A string literal's opening quote was never closed before the input
+    /// ended.
+    #[error("unterminated string literal starting at {span:?}")]
+    UnterminatedString {
+        /// The span from the opening quote to the end of input.
+        span: Span,
+    },
 }
