@@ -37,6 +37,9 @@ impl<'a> Lexer<'a> {
                 Some(c) if is_ident_start(c) => {
                     tokens.push(self.lex_ident(start));
                 }
+                Some(c) if c.is_ascii_digit() => {
+                    tokens.push(self.lex_int(start));
+                }
                 Some(_) => {
                     // Unrecognised bytes are skipped for now; later subphases
                     // (operators, literals, error reporting) will claim them.
@@ -49,6 +52,22 @@ impl<'a> Lexer<'a> {
             }
         }
         tokens
+    }
+
+    fn lex_int(&mut self, start: usize) -> Token {
+        while let Some(c) = self.peek() {
+            if c.is_ascii_digit() {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let text = &self.source[start..self.pos];
+        // Leading zeros are accepted and simply don't affect the parsed
+        // value ("007" lexes the same as "7") — there is no octal-literal
+        // ambiguity in this grammar, so there is nothing to warn about.
+        let value: i128 = text.parse().expect("digit-only text always parses as i128");
+        Token::new(TokenKind::Int(value), Span::new(start, self.pos))
     }
 
     fn peek(&self) -> Option<char> {
@@ -154,5 +173,26 @@ mod tests {
     fn every_token_stream_ends_with_eof() {
         let tokens = tokenize("account type");
         assert_eq!(tokens.last().unwrap().kind, TokenKind::Eof);
+    }
+
+    #[test]
+    fn zero_lexes_as_int_zero() {
+        assert_eq!(kinds("0"), vec![TokenKind::Int(0), TokenKind::Eof]);
+    }
+
+    #[test]
+    fn a_multi_digit_number_lexes_as_one_token() {
+        assert_eq!(kinds("12345"), vec![TokenKind::Int(12_345), TokenKind::Eof]);
+    }
+
+    #[test]
+    fn leading_zeros_are_accepted_and_do_not_change_the_value() {
+        assert_eq!(kinds("007"), vec![TokenKind::Int(7), TokenKind::Eof]);
+    }
+
+    #[test]
+    fn an_int_span_covers_exactly_its_digits() {
+        let tokens = tokenize("42");
+        assert_eq!(tokens[0].span, Span::new(0, 2));
     }
 }
