@@ -8,6 +8,24 @@ use crate::dsl::token::{Keyword, Span, Token, TokenKind};
 /// out of input. Whitespace between tokens is skipped and produces no token
 /// of its own. Errors at the first malformed construct, with a span pointing
 /// at the offending source text.
+///
+/// ```
+/// use daftari_report::{tokenize, TokenKind};
+///
+/// let tokens = tokenize(r#"account.type == "expense""#).unwrap();
+/// let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+/// assert_eq!(
+///     kinds,
+///     vec![
+///         TokenKind::Ident("account".into()),
+///         TokenKind::Dot,
+///         TokenKind::Ident("type".into()),
+///         TokenKind::EqEq,
+///         TokenKind::Str("expense".into()),
+///         TokenKind::Eof,
+///     ]
+/// );
+/// ```
 pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
     let mut lexer = Lexer::new(source);
     lexer.run()
