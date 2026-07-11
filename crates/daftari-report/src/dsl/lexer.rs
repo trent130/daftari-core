@@ -74,13 +74,13 @@ impl<'a> Lexer<'a> {
                         tokens.push(token);
                         continue;
                     }
-                    // Unrecognised bytes are skipped for now; later
-                    // subphases (error reporting) will claim them. Consuming
-                    // exactly one char keeps this loop terminating without
-                    // misinterpreting multi-byte UTF-8 sequences as several
-                    // unknown characters.
-                    let ch_len = self.peek_char_len();
-                    self.pos += ch_len;
+                    // Nothing recognised this character: not an identifier
+                    // start, digit, quote, or operator/punctuation. Error at
+                    // exactly this one character rather than skipping it
+                    // silently or consuming the rest of the input guessing.
+                    let found = self.peek().expect("Some(_) guard guarantees a char here");
+                    let span = Span::new(start, start + found.len_utf8());
+                    return Err(LexError::UnexpectedChar { found, span });
                 }
             }
         }
@@ -231,10 +231,6 @@ impl<'a> Lexer<'a> {
 
     fn peek(&self) -> Option<char> {
         self.source[self.pos..].chars().next()
-    }
-
-    fn peek_char_len(&self) -> usize {
-        self.peek().map_or(1, |c| c.len_utf8())
     }
 
     fn skip_whitespace(&mut self) {
@@ -501,5 +497,44 @@ mod tests {
         // tokens[1] is "account" on the second line.
         let (line, col) = line_col(source, tokens[1].span.start);
         assert_eq!((line, col), (2, 1));
+    }
+
+    #[test]
+    fn a_stray_unrecognised_character_errors_at_its_own_span() {
+        let err = tokenize("account @ 5").unwrap_err();
+        assert_eq!(
+            err,
+            LexError::UnexpectedChar {
+                found: '@',
+                span: Span::new(8, 9),
+            }
+        );
+    }
+
+    #[test]
+    fn a_lone_equals_sign_is_an_unexpected_character_not_a_silent_skip() {
+        // A single '=' starts no valid operator ("==" is the only one).
+        let err = tokenize("x = 5").unwrap_err();
+        assert_eq!(
+            err,
+            LexError::UnexpectedChar {
+                found: '=',
+                span: Span::new(2, 3),
+            }
+        );
+    }
+
+    #[test]
+    fn a_stray_multibyte_character_reports_the_whole_character_span() {
+        // '€' is 3 bytes in UTF-8; the span must cover all of them, not just
+        // the first byte.
+        let err = tokenize("price €").unwrap_err();
+        assert_eq!(
+            err,
+            LexError::UnexpectedChar {
+                found: '€',
+                span: Span::new(6, 9),
+            }
+        );
     }
 }

@@ -22,4 +22,13 @@ pub enum LexError {
         /// The span from the opening quote to the end of input.
         span: Span,
     },
+    /// A character did not start any recognised token — not an identifier,
+    /// digit, quote, or operator.
+    #[error("unexpected character {found:?} at {span:?}")]
+    UnexpectedChar {
+        /// The offending character.
+        found: char,
+        /// The span of exactly that one character.
+        span: Span,
+    },
 }
