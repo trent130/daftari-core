@@ -48,11 +48,15 @@ impl<'a> Lexer<'a> {
                     tokens.push(self.lex_string(start)?);
                 }
                 Some(_) => {
-                    // Unrecognised bytes are skipped for now; later subphases
-                    // (operators, literals, error reporting) will claim them.
-                    // Consuming exactly one byte keeps this loop terminating
-                    // without misinterpreting multi-byte UTF-8 sequences as
-                    // several unknown characters.
+                    if let Some(token) = self.try_lex_operator(start) {
+                        tokens.push(token);
+                        continue;
+                    }
+                    // Unrecognised bytes are skipped for now; later
+                    // subphases (error reporting) will claim them. Consuming
+                    // exactly one char keeps this loop terminating without
+                    // misinterpreting multi-byte UTF-8 sequences as several
+                    // unknown characters.
                     let ch_len = self.peek_char_len();
                     self.pos += ch_len;
                 }
@@ -102,7 +106,36 @@ impl<'a> Lexer<'a> {
             })
     }
 
-    /// Lexes a `"..."` string literal starting at the opening quote (already
+    /// Attempts to lex a single operator or punctuation token at the current
+    /// position. Two-character operators (`==`, `!=`, `<=`, `>=`) are
+    /// checked before falling back to a one-character token, so `<=` never
+    /// lexes as `<` followed by an unrecognised `=`. Returns `None` (leaving
+    /// the position unchanged) for a character that starts no valid
+    /// operator — a lone `=` or `!` not followed by `=`, for instance —
+    /// rather than panicking or guessing.
+    fn try_lex_operator(&mut self, start: usize) -> Option<Token> {
+        let two_char = self.source[self.pos..].chars().take(2).collect::<String>();
+        let (kind, len) = match two_char.as_str() {
+            "==" => (TokenKind::EqEq, 2),
+            "!=" => (TokenKind::NotEq, 2),
+            "<=" => (TokenKind::LtEq, 2),
+            ">=" => (TokenKind::GtEq, 2),
+            _ => match self.peek() {
+                Some('<') => (TokenKind::Lt, 1),
+                Some('>') => (TokenKind::Gt, 1),
+                Some('(') => (TokenKind::LParen, 1),
+                Some(')') => (TokenKind::RParen, 1),
+                Some('[') => (TokenKind::LBracket, 1),
+                Some(']') => (TokenKind::RBracket, 1),
+                Some(',') => (TokenKind::Comma, 1),
+                Some('.') => (TokenKind::Dot, 1),
+                _ => return None,
+            },
+        };
+        self.pos += len;
+        Some(Token::new(kind, Span::new(start, self.pos)))
+    }
+
     /// at `start`), resolving `\"` and `\\` escapes. Errors with
     /// [`LexError::UnterminatedString`] if the input ends before a closing
     /// quote is found.
@@ -359,6 +392,62 @@ mod tests {
             LexError::UnterminatedString {
                 span: Span::new(0, 13)
             }
+        );
+    }
+
+    #[test]
+    fn two_character_operators_are_recognised_as_one_token() {
+        assert_eq!(
+            kinds("== != <= >="),
+            vec![
+                TokenKind::EqEq,
+                TokenKind::NotEq,
+                TokenKind::LtEq,
+                TokenKind::GtEq,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn two_char_operators_are_checked_before_their_one_char_prefix() {
+        // "<=" must not lex as Lt followed by an unrecognised '='.
+        assert_eq!(kinds("<="), vec![TokenKind::LtEq, TokenKind::Eof]);
+        // But a lone '<' still lexes as Lt on its own.
+        assert_eq!(kinds("<"), vec![TokenKind::Lt, TokenKind::Eof]);
+    }
+
+    #[test]
+    fn single_character_punctuation_lexes_correctly() {
+        assert_eq!(
+            kinds("(a, b)"),
+            vec![
+                TokenKind::LParen,
+                TokenKind::Ident("a".into()),
+                TokenKind::Comma,
+                TokenKind::Ident("b".into()),
+                TokenKind::RParen,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn brackets_and_dot_lex_correctly() {
+        assert_eq!(
+            kinds("account.type in [1, 2]"),
+            vec![
+                TokenKind::Ident("account".into()),
+                TokenKind::Dot,
+                TokenKind::Ident("type".into()),
+                TokenKind::Keyword(Keyword::In),
+                TokenKind::LBracket,
+                TokenKind::Int(1),
+                TokenKind::Comma,
+                TokenKind::Int(2),
+                TokenKind::RBracket,
+                TokenKind::Eof,
+            ]
         );
     }
 }
