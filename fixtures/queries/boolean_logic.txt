@@ -1,0 +1,1 @@
+sum(balance) where not (account.type == "asset") and account.currency == "KES"

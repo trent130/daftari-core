@@ -1,0 +1,1 @@
+count(entry) where account.code in [1000, 1010, 1020]
