@@ -1,10 +1,14 @@
+use daftari_core::Date;
+
+use crate::dsl::error::LexError;
 use crate::dsl::token::{Keyword, Span, Token, TokenKind};
 
 /// Scans `source` into a flat list of tokens, ending with a single
 /// [`TokenKind::Eof`] token so the parser never has to special-case running
 /// out of input. Whitespace between tokens is skipped and produces no token
-/// of its own.
-pub fn tokenize(source: &str) -> Vec<Token> {
+/// of its own. Errors at the first malformed construct, with a span pointing
+/// at the offending source text.
+pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
     let mut lexer = Lexer::new(source);
     lexer.run()
 }
@@ -24,7 +28,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn run(&mut self) -> Vec<Token> {
+    fn run(&mut self) -> Result<Vec<Token>, LexError> {
         let mut tokens = Vec::new();
         loop {
             self.skip_whitespace();
@@ -38,7 +42,7 @@ impl<'a> Lexer<'a> {
                     tokens.push(self.lex_ident(start));
                 }
                 Some(c) if c.is_ascii_digit() => {
-                    tokens.push(self.lex_int(start));
+                    tokens.push(self.lex_number_or_date(start)?);
                 }
                 Some(_) => {
                     // Unrecognised bytes are skipped for now; later subphases
@@ -51,10 +55,54 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        tokens
+        Ok(tokens)
     }
 
-    fn lex_int(&mut self, start: usize) -> Token {
+    fn lex_number_or_date(&mut self, start: usize) -> Result<Token, LexError> {
+        let first_run_len = self.consume_digits();
+        // A date literal is recognised only by its exact shape: a 4-digit
+        // run immediately followed by '-', a digit run, '-', and a digit
+        // run. Anything else with digits and no such follow-up is a plain
+        // integer — a lone digit run is never ambiguous with a date, since a
+        // date always has two internal hyphens.
+        if first_run_len == 4 && self.peek() == Some('-') {
+            return self.lex_date(start);
+        }
+        let text = &self.source[start..self.pos];
+        // Leading zeros are accepted and simply don't affect the parsed
+        // value ("007" lexes the same as "7") — there is no octal-literal
+        // ambiguity in this grammar, so there is nothing to warn about.
+        let value: i128 = text.parse().expect("digit-only text always parses as i128");
+        Ok(Token::new(
+            TokenKind::Int(value),
+            Span::new(start, self.pos),
+        ))
+    }
+
+    /// Consumes a `-MM-DD` continuation after a 4-digit year already consumed
+    /// up to `self.pos`, then validates the whole `YYYY-MM-DD` span as a real
+    /// calendar date via [`Date::parse`].
+    fn lex_date(&mut self, start: usize) -> Result<Token, LexError> {
+        self.pos += 1; // the '-' after the year
+        self.consume_digits();
+        if self.peek() == Some('-') {
+            self.pos += 1;
+            self.consume_digits();
+        }
+        let span = Span::new(start, self.pos);
+        let text = &self.source[start..self.pos];
+        Date::parse(text)
+            .map(|date| Token::new(TokenKind::DateLit(date), span))
+            .map_err(|e| LexError::MalformedDate {
+                span,
+                reason: e.to_string(),
+            })
+    }
+
+    /// Consumes a run of ASCII digits starting at the current position,
+    /// returning how many were consumed.
+    fn consume_digits(&mut self) -> usize {
+        let start = self.pos;
         while let Some(c) = self.peek() {
             if c.is_ascii_digit() {
                 self.pos += 1;
@@ -62,12 +110,7 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
-        let text = &self.source[start..self.pos];
-        // Leading zeros are accepted and simply don't affect the parsed
-        // value ("007" lexes the same as "7") — there is no octal-literal
-        // ambiguity in this grammar, so there is nothing to warn about.
-        let value: i128 = text.parse().expect("digit-only text always parses as i128");
-        Token::new(TokenKind::Int(value), Span::new(start, self.pos))
+        self.pos - start
     }
 
     fn peek(&self) -> Option<char> {
@@ -125,7 +168,11 @@ mod tests {
     use super::*;
 
     fn kinds(source: &str) -> Vec<TokenKind> {
-        tokenize(source).into_iter().map(|t| t.kind).collect()
+        tokenize(source)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.kind)
+            .collect()
     }
 
     #[test]
@@ -171,7 +218,7 @@ mod tests {
 
     #[test]
     fn every_token_stream_ends_with_eof() {
-        let tokens = tokenize("account type");
+        let tokens = tokenize("account type").unwrap();
         assert_eq!(tokens.last().unwrap().kind, TokenKind::Eof);
     }
 
@@ -192,7 +239,32 @@ mod tests {
 
     #[test]
     fn an_int_span_covers_exactly_its_digits() {
-        let tokens = tokenize("42");
+        let tokens = tokenize("42").unwrap();
         assert_eq!(tokens[0].span, Span::new(0, 2));
+    }
+
+    #[test]
+    fn a_valid_date_literal_lexes_to_a_date_token() {
+        assert_eq!(
+            kinds("2024-06-15"),
+            vec![
+                TokenKind::DateLit(Date::new(2024, 6, 15).unwrap()),
+                TokenKind::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn a_date_with_a_nonexistent_day_errors_with_a_span() {
+        let err = tokenize("2024-02-30").unwrap_err();
+        match err {
+            LexError::MalformedDate { span, .. } => assert_eq!(span, Span::new(0, 10)),
+        }
+    }
+
+    #[test]
+    fn a_bare_four_digit_number_is_still_a_plain_int() {
+        // No trailing '-', so this must not be mistaken for a date attempt.
+        assert_eq!(kinds("2024"), vec![TokenKind::Int(2024), TokenKind::Eof]);
     }
 }

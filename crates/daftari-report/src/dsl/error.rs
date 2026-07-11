@@ -1,0 +1,18 @@
+use thiserror::Error;
+
+use crate::dsl::token::Span;
+
+/// Errors produced while lexing DSL source text.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum LexError {
+    /// Text matching the `YYYY-MM-DD` shape named a calendar date that
+    /// doesn't exist (bad month, bad day, or an otherwise malformed number in
+    /// one of the three parts).
+    #[error("malformed date literal at {span:?}: {reason}")]
+    MalformedDate {
+        /// The span of the whole `YYYY-MM-DD`-shaped text.
+        span: Span,
+        /// Why the date was rejected.
+        reason: String,
+    },
+}
