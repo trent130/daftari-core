@@ -2,11 +2,13 @@
 //! (in later phases) reconciliation matching and standard reports.
 
 mod dated_rates;
+mod dsl;
 mod fx_change;
 mod snapshot;
 mod valuation;
 
 pub use dated_rates::{DatedRateError, DatedRateTable};
+pub use dsl::{Keyword, Span, Token, TokenKind};
 pub use fx_change::{fx_gain_loss, realised_fx_gain_loss, unrealised_fx_gain_loss};
 pub use snapshot::ValuationSnapshot;
 pub use valuation::{valuation, ValuationError};
