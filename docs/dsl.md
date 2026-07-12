@@ -55,3 +55,60 @@ See the runnable example on `tokenize`'s own doc comment
 tokenization, and `fixtures/queries/` plus
 `crates/daftari-report/tests/tokenize_samples.rs` for full realistic queries
 tokenized end to end with pinned token counts.
+
+## Grammar and precedence
+
+```
+query      := aggregate (WHERE expr)? (GROUP BY field_path)?
+aggregate  := IDENT '(' (expr (',' expr)*)? ')'
+expr       := or_expr
+or_expr    := and_expr ('or' and_expr)*
+and_expr   := not_expr ('and' not_expr)*
+not_expr   := 'not' not_expr | comparison
+comparison := primary (comp_op primary | 'in' range)?
+comp_op    := '==' | '!=' | '<' | '>' | '<=' | '>='
+range      := '[' expr (',' expr)* ']'
+primary    := literal | field_path | call | '(' expr ')'
+field_path := IDENT ('.' IDENT)*
+call       := IDENT '(' (expr (',' expr)*)? ')'
+literal    := INT | DATE | STRING
+```
+
+Precedence, loosest to tightest:
+
+| Level | Operator | Associativity |
+|---|---|---|
+| 1 (loosest) | `or` | left |
+| 2 | `and` | left |
+| 3 | `not` (prefix) | — |
+| 4 | `==` `!=` `<` `>` `<=` `>=` `in` | non-chaining |
+| 5 (tightest) | literals, field access, calls, `(...)` | — |
+
+**The `not`-vs-comparison interaction is the one precedence rule worth
+stating explicitly:** `not` binds *looser* than comparison but *tighter*
+than `and`/`or`. `not a == b` parses as `not (a == b)` — `not` wraps the
+whole comparison — while `not a and b` parses as `(not a) and b` — `not`
+grabs only its immediate operand, leaving `and` to combine the two sides.
+Both read the way a person would expect from the English, which is the
+actual reason for putting `not` at this specific level rather than, say,
+tighter than comparison.
+
+Comparison operators are **non-chaining**: `a == b == c` is not valid
+grammar (there is no well-defined meaning for chained comparison in this
+DSL, unlike some languages that chain them as an implicit `and`).
+
+`in [...]` is one grammar production regardless of how many elements the
+bracketed list holds. A two-element list is evaluated as an inclusive range;
+any other count is evaluated as set membership — that decision happens
+during evaluation, not parsing, since it depends on the elements' types.
+Parsing never validates that a two-element range is in low-to-high order; a
+"reversed" range parses successfully and is only a question for evaluation,
+if at all.
+
+Every parse error is a single `ParseError::UnexpectedToken`, carrying a
+human-readable `expected` description, what was actually `found`, and the
+exact `Span` of the offending token — see the runnable example on
+`parse_query`'s own doc comment
+(`crates/daftari-report/src/dsl/parser.rs`), and
+`crates/daftari-report/tests/parse_samples.rs` for every sample query parsed
+to a pinned golden AST.

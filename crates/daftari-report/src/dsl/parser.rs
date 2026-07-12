@@ -17,6 +17,16 @@ pub fn parse_expr(tokens: &[Token]) -> Result<Expr, ParseError> {
 /// (`sum(balance)`, `count(entry)`, `balance()`, …); `where` and `group by`
 /// are each optional, independently, but if present must appear in that
 /// order.
+///
+/// ```
+/// use daftari_report::{parse_query, tokenize, Expr};
+///
+/// let tokens = tokenize(r#"sum(balance) where account.type == "expense""#).unwrap();
+/// let query = parse_query(&tokens).unwrap();
+/// assert!(matches!(query.aggregate, Expr::Call { ref name, .. } if name == "sum"));
+/// assert!(query.predicate.is_some());
+/// assert!(query.group_by.is_none());
+/// ```
 pub fn parse_query(tokens: &[Token]) -> Result<Query, ParseError> {
     let mut parser = Parser::new(tokens);
     let first_token = parser.peek().clone();
