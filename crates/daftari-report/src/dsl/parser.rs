@@ -1,4 +1,4 @@
-use crate::dsl::ast::{BinaryOp, Expr, Literal, UnaryOp};
+use crate::dsl::ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
 use crate::dsl::parse_error::ParseError;
 use crate::dsl::token::{Keyword, Token, TokenKind};
 
@@ -10,6 +10,46 @@ pub fn parse_expr(tokens: &[Token]) -> Result<Expr, ParseError> {
     let expr = parser.parse_or()?;
     parser.expect_eof()?;
     Ok(expr)
+}
+
+/// Parses `tokens` as a full report query: `<aggregate> [where <predicate>]
+/// [group by <field>]`. The aggregate must be a function call
+/// (`sum(balance)`, `count(entry)`, `balance()`, …); `where` and `group by`
+/// are each optional, independently, but if present must appear in that
+/// order.
+pub fn parse_query(tokens: &[Token]) -> Result<Query, ParseError> {
+    let mut parser = Parser::new(tokens);
+    let first_token = parser.peek().clone();
+    let aggregate = parser.parse_primary()?;
+    if !matches!(aggregate, Expr::Call { .. }) {
+        return Err(ParseError::UnexpectedToken {
+            expected: "an aggregate function call".to_string(),
+            found: describe(&first_token.kind),
+            span: first_token.span,
+        });
+    }
+
+    let predicate = if parser.peek().kind == TokenKind::Keyword(Keyword::Where) {
+        parser.advance();
+        Some(parser.parse_or()?)
+    } else {
+        None
+    };
+
+    let group_by = if parser.peek().kind == TokenKind::Keyword(Keyword::Group) {
+        parser.advance();
+        parser.expect(TokenKind::Keyword(Keyword::By), "'by' after 'group'")?;
+        Some(parser.parse_field_path()?)
+    } else {
+        None
+    };
+
+    parser.expect_eof()?;
+    Ok(Query {
+        aggregate,
+        predicate,
+        group_by,
+    })
 }
 
 struct Parser<'a> {
@@ -218,6 +258,42 @@ impl<'a> Parser<'a> {
         Ok(Expr::Call { name, args })
     }
 
+    /// Parses a dotted field path outside of expression context — used for
+    /// `group by <field>`, which names a field directly rather than
+    /// embedding it in a larger expression.
+    fn parse_field_path(&mut self) -> Result<Vec<String>, ParseError> {
+        let mut path = match self.peek().kind.clone() {
+            TokenKind::Ident(name) => {
+                self.advance();
+                vec![name]
+            }
+            other => {
+                return Err(ParseError::UnexpectedToken {
+                    expected: "a field name".to_string(),
+                    found: describe(&other),
+                    span: self.peek().span,
+                });
+            }
+        };
+        while self.peek().kind == TokenKind::Dot {
+            self.advance();
+            match self.peek().kind.clone() {
+                TokenKind::Ident(segment) => {
+                    self.advance();
+                    path.push(segment);
+                }
+                other => {
+                    return Err(ParseError::UnexpectedToken {
+                        expected: "a field name after '.'".to_string(),
+                        found: describe(&other),
+                        span: self.peek().span,
+                    });
+                }
+            }
+        }
+        Ok(path)
+    }
+
     fn expect(&mut self, kind: TokenKind, description: &str) -> Result<(), ParseError> {
         if self.peek().kind == kind {
             self.advance();
@@ -248,6 +324,7 @@ fn describe(kind: &TokenKind) -> String {
 mod tests {
     use super::*;
     use crate::dsl::lexer::tokenize;
+    use crate::dsl::token::Span;
 
     fn parse(source: &str) -> Expr {
         let tokens = tokenize(source).unwrap();
@@ -565,5 +642,95 @@ mod tests {
         // At least one element is required.
         let tokens = tokenize("x in []").unwrap();
         assert!(parse_expr(&tokens).is_err());
+    }
+
+    fn query(source: &str) -> Query {
+        let tokens = tokenize(source).unwrap();
+        parse_query(&tokens).unwrap()
+    }
+
+    #[test]
+    fn a_full_query_parses_with_where_and_group_by() {
+        let q = query(r#"sum(balance) where account.type == "expense" group by account.parent"#);
+        assert!(matches!(q.aggregate, Expr::Call { ref name, .. } if name == "sum"));
+        assert!(q.predicate.is_some());
+        assert_eq!(
+            q.group_by,
+            Some(vec!["account".to_string(), "parent".to_string()])
+        );
+    }
+
+    #[test]
+    fn an_aggregate_only_query_has_no_predicate_or_group_by() {
+        let q = query("count(entry)");
+        assert!(matches!(q.aggregate, Expr::Call { ref name, .. } if name == "count"));
+        assert!(q.predicate.is_none());
+        assert!(q.group_by.is_none());
+    }
+
+    #[test]
+    fn where_without_group_by_is_valid() {
+        let q = query(r#"sum(balance) where account.type == "asset""#);
+        assert!(q.predicate.is_some());
+        assert!(q.group_by.is_none());
+    }
+
+    #[test]
+    fn group_by_without_a_preceding_by_keyword_is_a_parse_error() {
+        let tokens = tokenize("sum(balance) group account.parent").unwrap();
+        assert!(parse_query(&tokens).is_err());
+    }
+
+    #[test]
+    fn a_query_whose_aggregate_is_not_a_call_is_a_parse_error() {
+        let tokens = tokenize("balance where account.type == \"asset\"").unwrap();
+        assert!(parse_query(&tokens).is_err());
+    }
+
+    #[test]
+    fn zero_arg_aggregates_parse_in_a_full_query() {
+        let q = query(r#"balance() where account.code == "1010""#);
+        assert!(
+            matches!(q.aggregate, Expr::Call { ref name, ref args } if name == "balance" && args.is_empty())
+        );
+    }
+
+    #[test]
+    fn a_missing_closing_paren_points_at_the_offending_token() {
+        // "sum(balance" with nothing after: the error should point at EOF,
+        // where the parser ran out of input still expecting ')'.
+        let tokens = tokenize("sum(balance").unwrap();
+        let err = parse_expr(&tokens).unwrap_err();
+        let ParseError::UnexpectedToken { span, expected, .. } = err;
+        assert_eq!(span, Span::new(11, 11));
+        assert!(expected.contains(')'));
+    }
+
+    #[test]
+    fn a_missing_comma_points_at_the_unexpected_second_item() {
+        let tokens = tokenize("x in [1 2]").unwrap();
+        let err = parse_expr(&tokens).unwrap_err();
+        let ParseError::UnexpectedToken { span, .. } = err;
+        // "2" starts at byte 8 in "x in [1 2]".
+        assert_eq!(span, Span::new(8, 9));
+    }
+
+    #[test]
+    fn a_missing_by_keyword_points_at_what_followed_group() {
+        let tokens = tokenize("sum(balance) group account.parent").unwrap();
+        let err = parse_query(&tokens).unwrap_err();
+        let ParseError::UnexpectedToken { span, expected, .. } = err;
+        // "account" starts at byte 19.
+        assert_eq!(span, Span::new(19, 26));
+        assert!(expected.contains("by"));
+    }
+
+    #[test]
+    fn a_dot_without_a_following_field_points_at_the_token_after_the_dot() {
+        let tokens = tokenize("account. == 1").unwrap();
+        let err = parse_expr(&tokens).unwrap_err();
+        let ParseError::UnexpectedToken { span, .. } = err;
+        // "==" starts at byte 9, right after "account.".
+        assert_eq!(span, Span::new(9, 11));
     }
 }

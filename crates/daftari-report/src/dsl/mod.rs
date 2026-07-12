@@ -9,9 +9,9 @@ mod parse_error;
 mod parser;
 mod token;
 
-pub use ast::{BinaryOp, Expr, Literal, UnaryOp};
+pub use ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
 pub use error::LexError;
 pub use lexer::{line_col, tokenize};
 pub use parse_error::ParseError;
-pub use parser::parse_expr;
+pub use parser::{parse_expr, parse_query};
 pub use token::{Keyword, Span, Token, TokenKind};

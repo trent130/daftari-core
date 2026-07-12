@@ -91,6 +91,17 @@ pub enum Expr {
     Group(Box<Expr>),
 }
 
+/// A full report query: `<aggregate> [where <predicate>] [group by <field>]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Query {
+    /// The aggregate call, e.g. `sum(balance)` or `count(entry)`.
+    pub aggregate: Expr,
+    /// The `where` clause's predicate, if present.
+    pub predicate: Option<Expr>,
+    /// The dotted field path after `group by`, if present.
+    pub group_by: Option<Vec<String>>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
