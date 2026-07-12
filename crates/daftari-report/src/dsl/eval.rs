@@ -83,6 +83,18 @@ fn as_bool(value: Value) -> Result<bool, EvalError> {
 fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalError> {
     use std::cmp::Ordering;
 
+    // Null's comparison rule, stated once and applied uniformly: a
+    // comparison where either side is Null always yields false, for every
+    // comparison operator including `==` and `!=` — `null == null` is
+    // false, not true. This is a deliberate three-valued-logic
+    // simplification (SQL's NULL semantics are more elaborate; this DSL
+    // picks the single simplest rule that keeps `where` predicates
+    // conservative: a predicate touching a missing value never matches,
+    // rather than sometimes matching depending on which operator was used).
+    if matches!(lhs, Value::Null) || matches!(rhs, Value::Null) {
+        return Ok(Value::Bool(false));
+    }
+
     let ordering = match (&lhs, &rhs) {
         (Value::Int(a), Value::Int(b)) => a.cmp(b),
         (Value::Date(a), Value::Date(b)) => a.cmp(b),
@@ -425,5 +437,49 @@ mod tests {
             eval(&expr, &ctx, till),
             Err(EvalError::NotBoolean(_))
         ));
+    }
+
+    #[test]
+    fn null_equals_null_is_false_not_true() {
+        let result = compare_values(BinaryOp::Eq, Value::Null, Value::Null).unwrap();
+        assert_eq!(result, Value::Bool(false));
+    }
+
+    #[test]
+    fn null_not_equal_null_is_also_false() {
+        // The rule is "any comparison with Null is false," including !=,
+        // not "Null is only unequal to itself."
+        let result = compare_values(BinaryOp::NotEq, Value::Null, Value::Null).unwrap();
+        assert_eq!(result, Value::Bool(false));
+    }
+
+    #[test]
+    fn null_compared_against_a_real_value_is_false_in_either_position() {
+        assert_eq!(
+            compare_values(BinaryOp::Eq, Value::Null, Value::Int(5)).unwrap(),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            compare_values(BinaryOp::Eq, Value::Int(5), Value::Null).unwrap(),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            compare_values(BinaryOp::Lt, Value::Null, Value::Int(5)).unwrap(),
+            Value::Bool(false)
+        );
+    }
+
+    #[test]
+    fn a_predicate_touching_a_null_field_evaluates_false_and_filters_out() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        // 1000 "Cash and bank" has no parent: account.parent is Null.
+        let cash = l.chart().get_by_code("1000").unwrap().id();
+        let predicate = Expr::Binary {
+            op: BinaryOp::Eq,
+            lhs: Box::new(Expr::Field(vec!["account".into(), "parent".into()])),
+            rhs: Box::new(Expr::Field(vec!["account".into()])),
+        };
+        assert_eq!(eval(&predicate, &ctx, cash).unwrap(), Value::Bool(false));
     }
 }
