@@ -2,10 +2,12 @@
 //! expressions like `sum(balance) where account.type == "expense" group by
 //! account.parent` against a ledger.
 
+mod ast;
 mod error;
 mod lexer;
 mod token;
 
+pub use ast::{BinaryOp, Expr, Literal, UnaryOp};
 pub use error::LexError;
 pub use lexer::{line_col, tokenize};
 pub use token::{Keyword, Span, Token, TokenKind};

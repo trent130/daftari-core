@@ -8,7 +8,9 @@ mod snapshot;
 mod valuation;
 
 pub use dated_rates::{DatedRateError, DatedRateTable};
-pub use dsl::{line_col, tokenize, Keyword, LexError, Span, Token, TokenKind};
+pub use dsl::{
+    line_col, tokenize, BinaryOp, Expr, Keyword, LexError, Literal, Span, Token, TokenKind, UnaryOp,
+};
 pub use fx_change::{fx_gain_loss, realised_fx_gain_loss, unrealised_fx_gain_loss};
 pub use snapshot::ValuationSnapshot;
 pub use valuation::{valuation, ValuationError};
