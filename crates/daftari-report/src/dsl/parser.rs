@@ -93,11 +93,20 @@ impl<'a> Parser<'a> {
         self.parse_comparison()
     }
 
-    /// Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`. Non-chaining —
-    /// at most one comparison operator per level, since `a == b == c` has no
-    /// well-defined meaning in this grammar.
+    /// Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`, `in`.
+    /// Non-chaining — at most one comparison operator per level, since
+    /// `a == b == c` has no well-defined meaning in this grammar.
     fn parse_comparison(&mut self) -> Result<Expr, ParseError> {
         let lhs = self.parse_primary()?;
+        if self.peek().kind == TokenKind::Keyword(Keyword::In) {
+            self.advance();
+            let rhs = self.parse_range_literal()?;
+            return Ok(Expr::Binary {
+                op: BinaryOp::In,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            });
+        }
         let op = match self.peek().kind {
             TokenKind::EqEq => BinaryOp::Eq,
             TokenKind::NotEq => BinaryOp::NotEq,
@@ -114,6 +123,24 @@ impl<'a> Parser<'a> {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         })
+    }
+
+    /// Parses the bracketed list following `in`: `[expr (, expr)*]`, with at
+    /// least one element required. Element order and count are recorded
+    /// exactly as written — whether a two-element list means an inclusive
+    /// range or a general list is an evaluation-time decision (see
+    /// [`Expr::Range`]); the parser never reorders or validates bounds, so a
+    /// "reversed" two-element range (`[high, low]`) parses successfully and
+    /// is only caught, if at all, during evaluation.
+    fn parse_range_literal(&mut self) -> Result<Expr, ParseError> {
+        self.expect(TokenKind::LBracket, "'[' to start a list")?;
+        let mut items = vec![self.parse_or()?];
+        while self.peek().kind == TokenKind::Comma {
+            self.advance();
+            items.push(self.parse_or()?);
+        }
+        self.expect(TokenKind::RBracket, "']' to close the list")?;
+        Ok(Expr::Range(items))
     }
 
     /// The innermost level parsed so far: literals, a single-segment field
@@ -480,5 +507,63 @@ mod tests {
     fn a_bare_identifier_is_not_mistaken_for_a_call() {
         // No parens follow, so this is still a plain Field.
         assert_eq!(parse("balance"), Expr::Field(vec!["balance".into()]));
+    }
+
+    #[test]
+    fn a_well_formed_in_list_parses_as_range() {
+        assert_eq!(
+            parse("account.code in [1000, 1010, 1020]"),
+            Expr::Binary {
+                op: BinaryOp::In,
+                lhs: Box::new(Expr::Field(vec!["account".into(), "code".into()])),
+                rhs: Box::new(Expr::Range(vec![
+                    Expr::Literal(Literal::Int(1000)),
+                    Expr::Literal(Literal::Int(1010)),
+                    Expr::Literal(Literal::Int(1020)),
+                ])),
+            }
+        );
+    }
+
+    #[test]
+    fn a_two_element_date_range_parses_as_range() {
+        let expr = parse("date in [2024-06-01, 2024-06-30]");
+        match expr {
+            Expr::Binary {
+                op: BinaryOp::In,
+                rhs,
+                ..
+            } => {
+                assert!(matches!(*rhs, Expr::Range(bounds) if bounds.len() == 2));
+            }
+            other => panic!("expected top-level In binary, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reversed_range_still_parses_validation_is_deferred() {
+        // high before low: the parser records exactly what was written and
+        // does not judge whether it makes sense as a range.
+        let expr = parse("date in [2024-06-30, 2024-06-01]");
+        assert!(matches!(
+            expr,
+            Expr::Binary {
+                op: BinaryOp::In,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_missing_comma_in_a_list_is_a_parse_error() {
+        let tokens = tokenize("x in [1 2]").unwrap();
+        assert!(parse_expr(&tokens).is_err());
+    }
+
+    #[test]
+    fn an_empty_list_is_a_parse_error() {
+        // At least one element is required.
+        let tokens = tokenize("x in []").unwrap();
+        assert!(parse_expr(&tokens).is_err());
     }
 }

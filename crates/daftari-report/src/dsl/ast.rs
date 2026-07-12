@@ -30,6 +30,9 @@ pub enum BinaryOp {
     And,
     /// `or`
     Or,
+    /// `in`, membership or inclusive range depending on the RHS `Range`
+    /// node's arity (see [`crate::dsl::Expr::Range`]).
+    In,
 }
 
 /// A unary operator.
