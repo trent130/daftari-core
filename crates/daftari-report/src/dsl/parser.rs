@@ -1,4 +1,4 @@
-use crate::dsl::ast::{BinaryOp, Expr, Literal};
+use crate::dsl::ast::{BinaryOp, Expr, Literal, UnaryOp};
 use crate::dsl::parse_error::ParseError;
 use crate::dsl::token::{Keyword, Token, TokenKind};
 
@@ -63,10 +63,10 @@ impl<'a> Parser<'a> {
 
     /// `and`: binds tighter than `or`, left-associative.
     fn parse_and(&mut self) -> Result<Expr, ParseError> {
-        let mut lhs = self.parse_primary()?;
+        let mut lhs = self.parse_not()?;
         while self.peek().kind == TokenKind::Keyword(Keyword::And) {
             self.advance();
-            let rhs = self.parse_primary()?;
+            let rhs = self.parse_not()?;
             lhs = Expr::Binary {
                 op: BinaryOp::And,
                 lhs: Box::new(lhs),
@@ -74,6 +74,46 @@ impl<'a> Parser<'a> {
             };
         }
         Ok(lhs)
+    }
+
+    /// `not`: a prefix operator binding tighter than `and`/`or` but looser
+    /// than comparison — `not a == b` parses as `not (a == b)`, since `not`
+    /// recurses into `parse_not` (picking up a possible chain of `not not
+    /// x`) which bottoms out at `parse_comparison`, consuming the whole
+    /// comparison before `not` wraps it.
+    fn parse_not(&mut self) -> Result<Expr, ParseError> {
+        if self.peek().kind == TokenKind::Keyword(Keyword::Not) {
+            self.advance();
+            let operand = self.parse_not()?;
+            return Ok(Expr::Unary {
+                op: UnaryOp::Not,
+                expr: Box::new(operand),
+            });
+        }
+        self.parse_comparison()
+    }
+
+    /// Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`. Non-chaining —
+    /// at most one comparison operator per level, since `a == b == c` has no
+    /// well-defined meaning in this grammar.
+    fn parse_comparison(&mut self) -> Result<Expr, ParseError> {
+        let lhs = self.parse_primary()?;
+        let op = match self.peek().kind {
+            TokenKind::EqEq => BinaryOp::Eq,
+            TokenKind::NotEq => BinaryOp::NotEq,
+            TokenKind::Lt => BinaryOp::Lt,
+            TokenKind::Gt => BinaryOp::Gt,
+            TokenKind::LtEq => BinaryOp::LtEq,
+            TokenKind::GtEq => BinaryOp::GtEq,
+            _ => return Ok(lhs),
+        };
+        self.advance();
+        let rhs = self.parse_primary()?;
+        Ok(Expr::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        })
     }
 
     /// The innermost level parsed so far: literals, a single-segment field
@@ -230,5 +270,80 @@ mod tests {
             }
             other => panic!("expected top-level And, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_simple_comparison_parses_as_binary() {
+        let expr = parse("a == b");
+        assert_eq!(
+            expr,
+            Expr::Binary {
+                op: BinaryOp::Eq,
+                lhs: Box::new(Expr::Field(vec!["a".into()])),
+                rhs: Box::new(Expr::Field(vec!["b".into()])),
+            }
+        );
+    }
+
+    #[test]
+    fn not_wraps_the_whole_comparison_not_just_the_left_operand() {
+        // "not a == b" must parse as "not (a == b)", since not binds looser
+        // than comparison.
+        let expr = parse("not a == b");
+        match expr {
+            Expr::Unary {
+                op: UnaryOp::Not,
+                expr: inner,
+            } => {
+                assert_eq!(
+                    *inner,
+                    Expr::Binary {
+                        op: BinaryOp::Eq,
+                        lhs: Box::new(Expr::Field(vec!["a".into()])),
+                        rhs: Box::new(Expr::Field(vec!["b".into()])),
+                    }
+                );
+            }
+            other => panic!("expected top-level Unary Not, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn not_binds_tighter_than_and() {
+        // "not a and b" parses as "(not a) and b", since not binds tighter
+        // than and.
+        let expr = parse("not a and b");
+        match expr {
+            Expr::Binary {
+                op: BinaryOp::And,
+                lhs,
+                rhs,
+            } => {
+                assert_eq!(
+                    *lhs,
+                    Expr::Unary {
+                        op: UnaryOp::Not,
+                        expr: Box::new(Expr::Field(vec!["a".into()])),
+                    }
+                );
+                assert_eq!(*rhs, Expr::Field(vec!["b".into()]));
+            }
+            other => panic!("expected top-level And, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn double_not_is_permitted() {
+        let expr = parse("not not a");
+        assert_eq!(
+            expr,
+            Expr::Unary {
+                op: UnaryOp::Not,
+                expr: Box::new(Expr::Unary {
+                    op: UnaryOp::Not,
+                    expr: Box::new(Expr::Field(vec!["a".into()])),
+                }),
+            }
+        );
     }
 }
