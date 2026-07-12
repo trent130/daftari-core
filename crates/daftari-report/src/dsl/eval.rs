@@ -1,7 +1,7 @@
 use daftari_core::AccountType;
 use daftari_store::Clock;
 
-use crate::dsl::ast::{Expr, Literal};
+use crate::dsl::ast::{BinaryOp, Expr, Literal};
 use crate::dsl::context::ReportContext;
 use crate::dsl::eval_error::EvalError;
 use crate::dsl::value::Value;
@@ -20,8 +20,89 @@ pub fn eval<C: Clock>(
         Expr::Literal(Literal::Date(d)) => Ok(Value::Date(*d)),
         Expr::Literal(Literal::Str(s)) => Ok(Value::Str(s.clone())),
         Expr::Field(path) => resolve_field(ctx, row, path),
-        // Other expression kinds arrive in later subphases of this evaluator.
+        Expr::Binary {
+            op:
+                op @ (BinaryOp::Eq
+                | BinaryOp::NotEq
+                | BinaryOp::Lt
+                | BinaryOp::Gt
+                | BinaryOp::LtEq
+                | BinaryOp::GtEq),
+            lhs,
+            rhs,
+        } => {
+            let lhs = eval(lhs, ctx, row)?;
+            let rhs = eval(rhs, ctx, row)?;
+            compare_values(*op, lhs, rhs)
+        }
+        Expr::Group(inner) => eval(inner, ctx, row),
+        // Other expression kinds (and/or, not, calls, range membership)
+        // arrive in later subphases of this evaluator.
         _ => unimplemented!("evaluation for this expression kind lands in a later subphase"),
+    }
+}
+
+/// Compares `lhs` and `rhs` under `op`. Same-type comparisons are defined
+/// for every `Value` variant; anything cross-type (including, for now,
+/// anything involving `Null`) is [`EvalError::TypeMismatch`] — `Null`'s
+/// special comparison rule is carved out in a later subphase, not here.
+fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalError> {
+    use std::cmp::Ordering;
+
+    let ordering = match (&lhs, &rhs) {
+        (Value::Int(a), Value::Int(b)) => a.cmp(b),
+        (Value::Date(a), Value::Date(b)) => a.cmp(b),
+        (Value::Str(a), Value::Str(b)) => a.cmp(b),
+        (Value::Account(a), Value::Account(b)) => a.cmp(b),
+        (Value::Bool(a), Value::Bool(b)) => {
+            // Only equality is meaningful for booleans in this grammar;
+            // ordering comparisons (<, >, …) on Bool are a type mismatch.
+            return match op {
+                BinaryOp::Eq => Ok(Value::Bool(a == b)),
+                BinaryOp::NotEq => Ok(Value::Bool(a != b)),
+                _ => Err(mismatch(op, &lhs, &rhs)),
+            };
+        }
+        (Value::Money(a), Value::Money(b)) => {
+            if a.currency() != b.currency() {
+                return Err(mismatch(op, &lhs, &rhs));
+            }
+            a.minor_units().cmp(&b.minor_units())
+        }
+        _ => return Err(mismatch(op, &lhs, &rhs)),
+    };
+
+    let result = match op {
+        BinaryOp::Eq => ordering == Ordering::Equal,
+        BinaryOp::NotEq => ordering != Ordering::Equal,
+        BinaryOp::Lt => ordering == Ordering::Less,
+        BinaryOp::Gt => ordering == Ordering::Greater,
+        BinaryOp::LtEq => ordering != Ordering::Greater,
+        BinaryOp::GtEq => ordering != Ordering::Less,
+        BinaryOp::And | BinaryOp::Or | BinaryOp::In => {
+            unreachable!("caller only routes comparison ops here")
+        }
+    };
+    Ok(Value::Bool(result))
+}
+
+fn mismatch(op: BinaryOp, lhs: &Value, rhs: &Value) -> EvalError {
+    EvalError::TypeMismatch {
+        op: format!("{op:?}"),
+        lhs: describe_value(lhs),
+        rhs: describe_value(rhs),
+    }
+}
+
+fn describe_value(value: &Value) -> String {
+    match value {
+        Value::Money(m) => format!("Money({})", m.currency()),
+        Value::Int(_) => "Int".to_string(),
+        Value::Date(_) => "Date".to_string(),
+        Value::Str(_) => "Str".to_string(),
+        Value::Bool(_) => "Bool".to_string(),
+        Value::Account(_) => "Account".to_string(),
+        Value::Null => "Null".to_string(),
     }
 }
 
@@ -166,5 +247,61 @@ mod tests {
         let till = l.chart().get_by_code("1010").unwrap().id();
         let err = eval(&Expr::Field(vec!["nonsense".into()]), &ctx, till).unwrap_err();
         assert_eq!(err, EvalError::UnknownField(vec!["nonsense".to_string()]));
+    }
+
+    #[test]
+    fn same_type_comparisons_evaluate_correctly() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let five_eq_five = Expr::Binary {
+            op: BinaryOp::Eq,
+            lhs: Box::new(Expr::Literal(Literal::Int(5))),
+            rhs: Box::new(Expr::Literal(Literal::Int(5))),
+        };
+        assert_eq!(eval(&five_eq_five, &ctx, till).unwrap(), Value::Bool(true));
+
+        let three_lt_five = Expr::Binary {
+            op: BinaryOp::Lt,
+            lhs: Box::new(Expr::Literal(Literal::Int(3))),
+            rhs: Box::new(Expr::Literal(Literal::Int(5))),
+        };
+        assert_eq!(eval(&three_lt_five, &ctx, till).unwrap(), Value::Bool(true));
+
+        let type_eq_expense = Expr::Binary {
+            op: BinaryOp::Eq,
+            lhs: Box::new(Expr::Field(vec!["account".into(), "type".into()])),
+            rhs: Box::new(Expr::Literal(Literal::Str("asset".into()))),
+        };
+        assert_eq!(
+            eval(&type_eq_expense, &ctx, till).unwrap(),
+            Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn a_cross_type_comparison_is_a_type_mismatch() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Binary {
+            op: BinaryOp::Eq,
+            lhs: Box::new(Expr::Literal(Literal::Int(5))),
+            rhs: Box::new(Expr::Literal(Literal::Str("5".into()))),
+        };
+        assert!(matches!(
+            eval(&expr, &ctx, till),
+            Err(EvalError::TypeMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn money_in_different_currencies_is_a_type_mismatch() {
+        let kes = daftari_core::Currency::new("KES", 2).unwrap();
+        let usd = daftari_core::Currency::new("USD", 2).unwrap();
+        let lhs = Value::Money(daftari_core::Money::new(100, kes));
+        let rhs = Value::Money(daftari_core::Money::new(100, usd));
+        let err = compare_values(BinaryOp::Eq, lhs, rhs).unwrap_err();
+        assert!(matches!(err, EvalError::TypeMismatch { .. }));
     }
 }
