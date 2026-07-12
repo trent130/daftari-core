@@ -5,6 +5,8 @@
 mod ast;
 mod context;
 mod error;
+mod eval;
+mod eval_error;
 mod lexer;
 mod parse_error;
 mod parser;
@@ -14,6 +16,8 @@ mod value;
 pub use ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
 pub use context::{ContextError, ReportContext};
 pub use error::LexError;
+pub use eval::eval;
+pub use eval_error::EvalError;
 pub use lexer::{line_col, tokenize};
 pub use parse_error::ParseError;
 pub use parser::{parse_expr, parse_query};
