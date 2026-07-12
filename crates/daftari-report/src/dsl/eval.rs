@@ -1,7 +1,7 @@
 use daftari_core::AccountType;
 use daftari_store::Clock;
 
-use crate::dsl::ast::{BinaryOp, Expr, Literal};
+use crate::dsl::ast::{BinaryOp, Expr, Literal, UnaryOp};
 use crate::dsl::context::ReportContext;
 use crate::dsl::eval_error::EvalError;
 use crate::dsl::value::Value;
@@ -35,10 +35,44 @@ pub fn eval<C: Clock>(
             let rhs = eval(rhs, ctx, row)?;
             compare_values(*op, lhs, rhs)
         }
+        Expr::Binary {
+            op: BinaryOp::And,
+            lhs,
+            rhs,
+        } => {
+            // Short-circuit: a false lhs means rhs is never evaluated, so an
+            // error rhs would produce (an unknown field, a type mismatch)
+            // never surfaces.
+            if !as_bool(eval(lhs, ctx, row)?)? {
+                return Ok(Value::Bool(false));
+            }
+            Ok(Value::Bool(as_bool(eval(rhs, ctx, row)?)?))
+        }
+        Expr::Binary {
+            op: BinaryOp::Or,
+            lhs,
+            rhs,
+        } => {
+            if as_bool(eval(lhs, ctx, row)?)? {
+                return Ok(Value::Bool(true));
+            }
+            Ok(Value::Bool(as_bool(eval(rhs, ctx, row)?)?))
+        }
+        Expr::Unary {
+            op: UnaryOp::Not,
+            expr: inner,
+        } => Ok(Value::Bool(!as_bool(eval(inner, ctx, row)?)?)),
         Expr::Group(inner) => eval(inner, ctx, row),
-        // Other expression kinds (and/or, not, calls, range membership)
-        // arrive in later subphases of this evaluator.
+        // Other expression kinds (calls, range membership) arrive in later
+        // subphases of this evaluator.
         _ => unimplemented!("evaluation for this expression kind lands in a later subphase"),
+    }
+}
+
+fn as_bool(value: Value) -> Result<bool, EvalError> {
+    match value {
+        Value::Bool(b) => Ok(b),
+        other => Err(EvalError::NotBoolean(describe_value(&other))),
     }
 }
 
@@ -303,5 +337,93 @@ mod tests {
         let rhs = Value::Money(daftari_core::Money::new(100, usd));
         let err = compare_values(BinaryOp::Eq, lhs, rhs).unwrap_err();
         assert!(matches!(err, EvalError::TypeMismatch { .. }));
+    }
+
+    fn bool_lit(b: bool) -> Expr {
+        // The grammar has no boolean literal syntax; tests build Bool values
+        // via a trivial self-comparison instead (5 == 5 is true, 5 == 6 is
+        // false), keeping this test file independent of any future literal
+        // syntax change.
+        if b {
+            Expr::Binary {
+                op: BinaryOp::Eq,
+                lhs: Box::new(Expr::Literal(Literal::Int(1))),
+                rhs: Box::new(Expr::Literal(Literal::Int(1))),
+            }
+        } else {
+            Expr::Binary {
+                op: BinaryOp::Eq,
+                lhs: Box::new(Expr::Literal(Literal::Int(1))),
+                rhs: Box::new(Expr::Literal(Literal::Int(2))),
+            }
+        }
+    }
+
+    #[test]
+    fn and_short_circuits_and_never_evaluates_an_erroring_rhs() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Binary {
+            op: BinaryOp::And,
+            lhs: Box::new(bool_lit(false)),
+            rhs: Box::new(Expr::Field(vec!["nonexistent".into()])),
+        };
+        // If rhs were evaluated it would error with UnknownField; since lhs
+        // is false, and short-circuits to Ok(false) instead.
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(false));
+    }
+
+    #[test]
+    fn or_short_circuits_and_never_evaluates_an_erroring_rhs() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Binary {
+            op: BinaryOp::Or,
+            lhs: Box::new(bool_lit(true)),
+            rhs: Box::new(Expr::Field(vec!["nonexistent".into()])),
+        };
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn and_evaluates_rhs_when_lhs_is_true() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Binary {
+            op: BinaryOp::And,
+            lhs: Box::new(bool_lit(true)),
+            rhs: Box::new(bool_lit(false)),
+        };
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(false));
+    }
+
+    #[test]
+    fn not_inverts_a_boolean() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Unary {
+            op: UnaryOp::Not,
+            expr: Box::new(bool_lit(true)),
+        };
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(false));
+    }
+
+    #[test]
+    fn not_on_a_non_boolean_errors() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Unary {
+            op: UnaryOp::Not,
+            expr: Box::new(Expr::Literal(Literal::Int(5))),
+        };
+        assert!(matches!(
+            eval(&expr, &ctx, till),
+            Err(EvalError::NotBoolean(_))
+        ));
     }
 }
