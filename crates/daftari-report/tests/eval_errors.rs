@@ -1,0 +1,73 @@
+//! Exercises every `EvalError` variant through a real `eval` call, not a
+//! hand-constructed error value — each variant must actually be reachable
+//! from evaluating a plausible expression.
+
+use daftari_core::{AccountId, ChartOfAccounts, Date, Timestamp};
+use daftari_report::{eval, BinaryOp, EvalError, Expr, Literal, ReportContext};
+use daftari_store::{FixedClock, IdGenerator, Ledger};
+
+fn chart() -> ChartOfAccounts {
+    ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap()
+}
+
+fn ledger() -> Ledger<FixedClock> {
+    Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1))
+}
+
+#[test]
+fn unknown_field_is_reachable_through_eval() {
+    let l = ledger();
+    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let till = l.chart().get_by_code("1010").unwrap().id();
+    let err = eval(&Expr::Field(vec!["made".into(), "up".into()]), &ctx, till).unwrap_err();
+    assert_eq!(
+        err,
+        EvalError::UnknownField(vec!["made".to_string(), "up".to_string()])
+    );
+}
+
+#[test]
+fn type_mismatch_is_reachable_through_eval() {
+    let l = ledger();
+    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let till = l.chart().get_by_code("1010").unwrap().id();
+    let expr = Expr::Binary {
+        op: BinaryOp::Eq,
+        lhs: Box::new(Expr::Literal(Literal::Int(5))),
+        rhs: Box::new(Expr::Literal(Literal::Str("5".into()))),
+    };
+    assert!(matches!(
+        eval(&expr, &ctx, till),
+        Err(EvalError::TypeMismatch { .. })
+    ));
+}
+
+#[test]
+fn not_boolean_is_reachable_through_eval() {
+    let l = ledger();
+    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let till = l.chart().get_by_code("1010").unwrap().id();
+    let expr = Expr::Binary {
+        op: BinaryOp::And,
+        lhs: Box::new(Expr::Literal(Literal::Int(1))),
+        rhs: Box::new(Expr::Literal(Literal::Int(2))),
+    };
+    assert!(matches!(
+        eval(&expr, &ctx, till),
+        Err(EvalError::NotBoolean(_))
+    ));
+}
+
+#[test]
+fn dangling_account_reference_is_reachable_through_eval() {
+    let l = ledger();
+    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    // No account 999 exists in the fixture chart.
+    let err = eval(
+        &Expr::Field(vec!["account".into(), "type".into()]),
+        &ctx,
+        AccountId(999),
+    )
+    .unwrap_err();
+    assert_eq!(err, EvalError::DanglingAccountReference(AccountId(999)));
+}

@@ -2,8 +2,6 @@ use thiserror::Error;
 
 use daftari_core::AccountId;
 
-use crate::dsl::context::ContextError;
-
 /// Errors produced while evaluating a DSL expression.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum EvalError {
@@ -25,13 +23,10 @@ pub enum EvalError {
     /// `not`, `and`, or `or` was applied to a non-boolean value.
     #[error("expected a boolean, found {0}")]
     NotBoolean(String),
-    /// Resolving a field required a context lookup that failed.
-    #[error(transparent)]
-    Context(#[from] ContextError),
-    /// A field path referenced an account id that does not exist — distinct
-    /// from [`ContextError::UnknownAccount`], which is a lookup failure
-    /// during context construction rather than a broken field reference
-    /// discovered mid-evaluation.
+    /// A field path referenced an account id that does not exist. Reachable
+    /// today only if `eval` is called directly with an id outside the
+    /// chart; `filter_accounts` always supplies ids drawn from the chart
+    /// itself, so this never fires through that path.
     #[error("account {0:?} referenced in evaluation does not exist")]
     DanglingAccountReference(AccountId),
 }
