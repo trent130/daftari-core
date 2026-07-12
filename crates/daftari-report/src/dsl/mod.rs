@@ -3,6 +3,7 @@
 //! account.parent` against a ledger.
 
 mod ast;
+mod context;
 mod error;
 mod lexer;
 mod parse_error;
@@ -11,6 +12,7 @@ mod token;
 mod value;
 
 pub use ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
+pub use context::{ContextError, ReportContext};
 pub use error::LexError;
 pub use lexer::{line_col, tokenize};
 pub use parse_error::ParseError;
