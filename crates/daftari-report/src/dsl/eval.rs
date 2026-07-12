@@ -58,6 +58,16 @@ pub fn eval<C: Clock>(
             }
             Ok(Value::Bool(as_bool(eval(rhs, ctx, row)?)?))
         }
+        Expr::Binary {
+            op: BinaryOp::In,
+            lhs,
+            rhs,
+        } => match rhs.as_ref() {
+            Expr::Range(bounds) => eval_in(lhs, bounds, ctx, row),
+            other => {
+                unimplemented!("'in' always parses with a Range on the right; found {other:?}")
+            }
+        },
         Expr::Unary {
             op: UnaryOp::Not,
             expr: inner,
@@ -95,29 +105,17 @@ fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalErr
         return Ok(Value::Bool(false));
     }
 
-    let ordering = match (&lhs, &rhs) {
-        (Value::Int(a), Value::Int(b)) => a.cmp(b),
-        (Value::Date(a), Value::Date(b)) => a.cmp(b),
-        (Value::Str(a), Value::Str(b)) => a.cmp(b),
-        (Value::Account(a), Value::Account(b)) => a.cmp(b),
-        (Value::Bool(a), Value::Bool(b)) => {
-            // Only equality is meaningful for booleans in this grammar;
-            // ordering comparisons (<, >, …) on Bool are a type mismatch.
-            return match op {
-                BinaryOp::Eq => Ok(Value::Bool(a == b)),
-                BinaryOp::NotEq => Ok(Value::Bool(a != b)),
-                _ => Err(mismatch(op, &lhs, &rhs)),
-            };
-        }
-        (Value::Money(a), Value::Money(b)) => {
-            if a.currency() != b.currency() {
-                return Err(mismatch(op, &lhs, &rhs));
-            }
-            a.minor_units().cmp(&b.minor_units())
-        }
-        _ => return Err(mismatch(op, &lhs, &rhs)),
-    };
+    if let (Value::Bool(a), Value::Bool(b)) = (&lhs, &rhs) {
+        // Only equality is meaningful for booleans in this grammar;
+        // ordering comparisons (<, >, …) on Bool are a type mismatch.
+        return match op {
+            BinaryOp::Eq => Ok(Value::Bool(a == b)),
+            BinaryOp::NotEq => Ok(Value::Bool(a != b)),
+            _ => Err(mismatch(op, &lhs, &rhs)),
+        };
+    }
 
+    let ordering = value_ordering(&lhs, &rhs)?;
     let result = match op {
         BinaryOp::Eq => ordering == Ordering::Equal,
         BinaryOp::NotEq => ordering != Ordering::Equal,
@@ -130,6 +128,66 @@ fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalErr
         }
     };
     Ok(Value::Bool(result))
+}
+
+/// Orders two same-type, non-`Bool`, non-`Null` values, or errors with
+/// [`EvalError::TypeMismatch`] — used both by same-type comparisons and by
+/// range membership, so the two share one definition of "comparable."
+fn value_ordering(lhs: &Value, rhs: &Value) -> Result<std::cmp::Ordering, EvalError> {
+    match (lhs, rhs) {
+        (Value::Int(a), Value::Int(b)) => Ok(a.cmp(b)),
+        (Value::Date(a), Value::Date(b)) => Ok(a.cmp(b)),
+        (Value::Str(a), Value::Str(b)) => Ok(a.cmp(b)),
+        (Value::Account(a), Value::Account(b)) => Ok(a.cmp(b)),
+        (Value::Money(a), Value::Money(b)) if a.currency() == b.currency() => {
+            Ok(a.minor_units().cmp(&b.minor_units()))
+        }
+        _ => Err(mismatch(BinaryOp::Lt, lhs, rhs)),
+    }
+}
+
+/// Evaluates `lhs in [bounds...]`. Exactly two bounds are treated as an
+/// **inclusive** range — `lo..=hi` after sorting the two evaluated bounds,
+/// so a range written backwards (`[high, low]`, which the parser accepts
+/// without judgment) still behaves as the range a reader would expect,
+/// rather than silently matching nothing. Any other bound count is set
+/// membership: true if `lhs` equals any bound exactly (via the same
+/// equality `==` uses, so `Null` never matches anything, per the null
+/// comparison rule).
+fn eval_in<C: Clock>(
+    lhs: &Expr,
+    bounds: &[Expr],
+    ctx: &ReportContext<C>,
+    row: daftari_core::AccountId,
+) -> Result<Value, EvalError> {
+    let lhs_value = eval(lhs, ctx, row)?;
+    let bound_values: Vec<Value> = bounds
+        .iter()
+        .map(|b| eval(b, ctx, row))
+        .collect::<Result<_, _>>()?;
+
+    if bound_values.len() == 2 {
+        let ord = value_ordering(&bound_values[0], &bound_values[1])?;
+        let (lo, hi) = if ord == std::cmp::Ordering::Greater {
+            (&bound_values[1], &bound_values[0])
+        } else {
+            (&bound_values[0], &bound_values[1])
+        };
+        let not_below = compare_values(BinaryOp::GtEq, lhs_value.clone(), lo.clone())?;
+        let not_above = compare_values(BinaryOp::LtEq, lhs_value, hi.clone())?;
+        return Ok(Value::Bool(as_bool(not_below)? && as_bool(not_above)?));
+    }
+
+    for bound in &bound_values {
+        if as_bool(compare_values(
+            BinaryOp::Eq,
+            lhs_value.clone(),
+            bound.clone(),
+        )?)? {
+            return Ok(Value::Bool(true));
+        }
+    }
+    Ok(Value::Bool(false))
 }
 
 fn mismatch(op: BinaryOp, lhs: &Value, rhs: &Value) -> EvalError {
@@ -481,5 +539,101 @@ mod tests {
             rhs: Box::new(Expr::Field(vec!["account".into()])),
         };
         assert_eq!(eval(&predicate, &ctx, cash).unwrap(), Value::Bool(false));
+    }
+
+    fn in_range(field: Expr, low: Expr, high: Expr) -> Expr {
+        Expr::Binary {
+            op: BinaryOp::In,
+            lhs: Box::new(field),
+            rhs: Box::new(Expr::Range(vec![low, high])),
+        }
+    }
+
+    #[test]
+    fn a_date_on_the_low_edge_of_the_range_is_in() {
+        let l = ledger();
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = in_range(
+            Expr::Field(vec!["date".into()]),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 1).unwrap())),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 30).unwrap())),
+        );
+        let ctx_low = ReportContext::new(&l, Date::new(2024, 6, 1).unwrap());
+        assert_eq!(eval(&expr, &ctx_low, till).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn a_date_on_the_high_edge_of_the_range_is_in() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = in_range(
+            Expr::Field(vec!["date".into()]),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 1).unwrap())),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 30).unwrap())),
+        );
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn a_date_just_outside_the_range_is_out() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 7, 1).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = in_range(
+            Expr::Field(vec!["date".into()]),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 1).unwrap())),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 30).unwrap())),
+        );
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(false));
+    }
+
+    #[test]
+    fn a_reversed_range_still_behaves_as_expected() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 15).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        // Written backwards: high bound first. Evaluation still treats it as
+        // the range [low, high].
+        let expr = in_range(
+            Expr::Field(vec!["date".into()]),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 30).unwrap())),
+            Expr::Literal(Literal::Date(Date::new(2024, 6, 1).unwrap())),
+        );
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn a_many_element_list_is_set_membership() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Binary {
+            op: BinaryOp::In,
+            lhs: Box::new(Expr::Field(vec!["account".into(), "code".into()])),
+            rhs: Box::new(Expr::Range(vec![
+                Expr::Literal(Literal::Str("1010".into())),
+                Expr::Literal(Literal::Str("1020".into())),
+                Expr::Literal(Literal::Str("2000".into())),
+            ])),
+        };
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn a_value_not_in_the_set_is_false() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let expr = Expr::Binary {
+            op: BinaryOp::In,
+            lhs: Box::new(Expr::Field(vec!["account".into(), "code".into()])),
+            rhs: Box::new(Expr::Range(vec![
+                Expr::Literal(Literal::Str("2000".into())),
+                Expr::Literal(Literal::Str("3000".into())),
+                Expr::Literal(Literal::Str("4000".into())),
+            ])),
+        };
+        assert_eq!(eval(&expr, &ctx, till).unwrap(), Value::Bool(false));
     }
 }
