@@ -135,6 +135,9 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident(name) => {
                 self.advance();
+                if self.peek().kind == TokenKind::LParen {
+                    return self.parse_call(name);
+                }
                 let mut path = vec![name];
                 while self.peek().kind == TokenKind::Dot {
                     self.advance();
@@ -166,6 +169,26 @@ impl<'a> Parser<'a> {
                 span: token.span,
             }),
         }
+    }
+
+    /// Parses a function call's argument list, having already consumed the
+    /// name and confirmed the next token is `(`. Supports zero or more
+    /// comma-separated arguments (`sum(balance)` is one-arg; `balance()` and
+    /// `net()` are typically zero-arg aggregate calls, though the grammar
+    /// itself does not special-case which names take how many arguments —
+    /// that validation belongs to evaluation).
+    fn parse_call(&mut self, name: String) -> Result<Expr, ParseError> {
+        self.advance(); // '('
+        let mut args = Vec::new();
+        if self.peek().kind != TokenKind::RParen {
+            args.push(self.parse_or()?);
+            while self.peek().kind == TokenKind::Comma {
+                self.advance();
+                args.push(self.parse_or()?);
+            }
+        }
+        self.expect(TokenKind::RParen, "')' to close the argument list")?;
+        Ok(Expr::Call { name, args })
     }
 
     fn expect(&mut self, kind: TokenKind, description: &str) -> Result<(), ParseError> {
@@ -405,5 +428,57 @@ mod tests {
     fn a_dot_not_followed_by_an_identifier_is_a_parse_error() {
         let tokens = tokenize("account.").unwrap();
         assert!(parse_expr(&tokens).is_err());
+    }
+
+    #[test]
+    fn a_one_arg_call_parses_with_its_argument() {
+        assert_eq!(
+            parse("sum(balance)"),
+            Expr::Call {
+                name: "sum".into(),
+                args: vec![Expr::Field(vec!["balance".into()])],
+            }
+        );
+    }
+
+    #[test]
+    fn a_zero_arg_call_parses_with_an_empty_argument_list() {
+        assert_eq!(
+            parse("balance()"),
+            Expr::Call {
+                name: "balance".into(),
+                args: vec![],
+            }
+        );
+        assert_eq!(
+            parse("net()"),
+            Expr::Call {
+                name: "net".into(),
+                args: vec![],
+            }
+        );
+    }
+
+    #[test]
+    fn a_call_argument_can_itself_be_a_dotted_field() {
+        assert_eq!(
+            parse("count(account.code)"),
+            Expr::Call {
+                name: "count".into(),
+                args: vec![Expr::Field(vec!["account".into(), "code".into()])],
+            }
+        );
+    }
+
+    #[test]
+    fn a_call_missing_its_closing_paren_is_a_parse_error() {
+        let tokens = tokenize("sum(balance").unwrap();
+        assert!(parse_expr(&tokens).is_err());
+    }
+
+    #[test]
+    fn a_bare_identifier_is_not_mistaken_for_a_call() {
+        // No parens follow, so this is still a plain Field.
+        assert_eq!(parse("balance"), Expr::Field(vec!["balance".into()]));
     }
 }
