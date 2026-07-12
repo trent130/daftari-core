@@ -112,3 +112,52 @@ exact `Span` of the offending token — see the runnable example on
 (`crates/daftari-report/src/dsl/parser.rs`), and
 `crates/daftari-report/tests/parse_samples.rs` for every sample query parsed
 to a pinned golden AST.
+
+## Evaluation semantics
+
+**Value types.** Evaluation produces one of seven kinds: `Money`, `Int`,
+`Date`, `Str`, `Bool`, `Account` (a reference to an account by id), and
+`Null`. `Null` is a genuine value an unset optional field evaluates to (an
+account with no parent, or no fixed currency) — field access itself never
+fails just because the field happens to be unset.
+
+**The null comparison rule, stated once, authoritative:** a comparison where
+either side is `Null` always evaluates to `false` — for *every* comparison
+operator, including `==` and `!=`. `null == null` is `false`, not `true`.
+This is a deliberate simplification of three-valued logic: rather than SQL's
+more elaborate `NULL` propagation rules, this DSL picks the single rule that
+keeps `where` predicates conservative — a predicate touching a missing value
+never matches, regardless of which comparison operator was used, rather than
+sometimes matching depending on the operator. A predicate over an account
+whose relevant field is `Null` simply filters that account out.
+
+**Range inclusivity, stated once, authoritative:** `in [low, high]` (exactly
+two elements) is an inclusive range — both `low` and `high` themselves match,
+matching the boundary convention used everywhere else in this codebase
+(dates, periods, balance windows). This must match what the parser already
+records: the parser makes no distinction based on arity at parse time (see
+the parser docs above), so the inclusive-both-ends behavior lives entirely
+in evaluation. A range written backwards (`[high, low]`, which the parser
+accepts without complaint) is still evaluated as the range a reader would
+expect — the two bounds are sorted before the containment check, so a
+backwards range doesn't silently match nothing. Any arity other than two is
+evaluated as set membership: `true` if the value equals *any* one of the
+listed elements exactly (via the same equality `==` uses, so a `Null` value
+never matches any set, per the null rule above).
+
+**Cross-type comparisons are always an error**, never a coercion — comparing
+`Money` to `Int`, or two `Money` values in different currencies, is
+`EvalError::TypeMismatch`. There is no implicit numeric promotion anywhere in
+this DSL.
+
+**`and`/`or` short-circuit.** A `false` left-hand side of `and` (or a `true`
+left-hand side of `or`) means the right-hand side is never evaluated at
+all — including never surfacing whatever error it might otherwise have
+produced (an unknown field, a type mismatch). `not` requires a boolean
+operand; applying it to anything else is `EvalError::NotBoolean`.
+
+See the runnable example on `eval`'s own doc comment
+(`crates/daftari-report/src/dsl/eval.rs`) for both the null rule and range
+inclusivity demonstrated together, and
+`crates/daftari-report/tests/eval_errors.rs` for every `EvalError` variant
+reached through a real evaluation rather than constructed by hand.

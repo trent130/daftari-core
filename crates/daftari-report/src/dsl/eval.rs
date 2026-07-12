@@ -10,6 +10,41 @@ use crate::dsl::value::Value;
 /// expression's field accesses (`account.*`) and bare `account` resolve
 /// against. A bare `date` field resolves to the context's own reference
 /// date, the same for every row.
+///
+/// ```
+/// use daftari_core::{ChartOfAccounts, Date, Timestamp};
+/// use daftari_report::{eval, BinaryOp, Expr, Literal, ReportContext, Value};
+/// use daftari_store::{FixedClock, IdGenerator, Ledger};
+///
+/// # let chart_json = r#"[
+/// #   {"id": 1, "code": "1000", "name": "Cash", "type": "asset"}
+/// # ]"#;
+/// let chart = ChartOfAccounts::from_json(chart_json).unwrap();
+/// let ledger = Ledger::new(chart, FixedClock(Timestamp(0)), IdGenerator::new(1));
+/// let cash = ledger.chart().get_by_code("1000").unwrap().id();
+/// let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap());
+///
+/// // Null semantics: this top-level account has no parent, so
+/// // account.parent is Null, and comparing it to anything — even itself —
+/// // is always false, never an error.
+/// let parent_eq_parent = Expr::Binary {
+///     op: BinaryOp::Eq,
+///     lhs: Box::new(Expr::Field(vec!["account".into(), "parent".into()])),
+///     rhs: Box::new(Expr::Field(vec!["account".into(), "parent".into()])),
+/// };
+/// assert_eq!(eval(&parent_eq_parent, &ctx, cash).unwrap(), Value::Bool(false));
+///
+/// // Range inclusivity: both endpoints of an `in [low, high]` range match.
+/// let on_boundary = Expr::Binary {
+///     op: BinaryOp::In,
+///     lhs: Box::new(Expr::Field(vec!["date".into()])),
+///     rhs: Box::new(Expr::Range(vec![
+///         Expr::Literal(Literal::Date(Date::new(2024, 6, 30).unwrap())),
+///         Expr::Literal(Literal::Date(Date::new(2024, 7, 31).unwrap())),
+///     ])),
+/// };
+/// assert_eq!(eval(&on_boundary, &ctx, cash).unwrap(), Value::Bool(true));
+/// ```
 pub fn eval<C: Clock>(
     expr: &Expr,
     ctx: &ReportContext<C>,
