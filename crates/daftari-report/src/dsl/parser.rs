@@ -135,7 +135,24 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident(name) => {
                 self.advance();
-                Ok(Expr::Field(vec![name]))
+                let mut path = vec![name];
+                while self.peek().kind == TokenKind::Dot {
+                    self.advance();
+                    match self.peek().kind.clone() {
+                        TokenKind::Ident(segment) => {
+                            self.advance();
+                            path.push(segment);
+                        }
+                        other => {
+                            return Err(ParseError::UnexpectedToken {
+                                expected: "a field name after '.'".to_string(),
+                                found: describe(&other),
+                                span: self.peek().span,
+                            });
+                        }
+                    }
+                }
+                Ok(Expr::Field(path))
             }
             TokenKind::LParen => {
                 self.advance();
@@ -345,5 +362,48 @@ mod tests {
                 }),
             }
         );
+    }
+
+    #[test]
+    fn a_two_segment_field_path_parses() {
+        assert_eq!(
+            parse("account.type"),
+            Expr::Field(vec!["account".into(), "type".into()])
+        );
+    }
+
+    #[test]
+    fn a_deeply_nested_field_path_parses() {
+        assert_eq!(
+            parse("account.parent.parent.code"),
+            Expr::Field(vec![
+                "account".into(),
+                "parent".into(),
+                "parent".into(),
+                "code".into()
+            ])
+        );
+    }
+
+    #[test]
+    fn a_single_segment_field_still_parses_as_before() {
+        assert_eq!(parse("date"), Expr::Field(vec!["date".into()]));
+    }
+
+    #[test]
+    fn an_unknown_looking_field_name_still_parses_structurally() {
+        // The parser has no concept of which field names are valid — that is
+        // deferred entirely to evaluation. Any dotted identifier chain
+        // parses, however meaningless the names.
+        assert_eq!(
+            parse("foo.bar.baz"),
+            Expr::Field(vec!["foo".into(), "bar".into(), "baz".into()])
+        );
+    }
+
+    #[test]
+    fn a_dot_not_followed_by_an_identifier_is_a_parse_error() {
+        let tokens = tokenize("account.").unwrap();
+        assert!(parse_expr(&tokens).is_err());
     }
 }
