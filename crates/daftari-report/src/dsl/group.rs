@@ -149,4 +149,44 @@ mod tests {
         sorted.sort();
         assert_eq!(sorted, ["1010", "1020"]);
     }
+
+    #[test]
+    fn grouping_by_currency_produces_internally_consistent_buckets() {
+        use crate::dsl::aggregate::sum_balances;
+        use daftari_core::Money;
+
+        let mut l = ledger();
+        let till = l.chart().get_by_code("1010").unwrap().id();
+        let usd_account = l.chart().get_by_code("1020").unwrap().id();
+        let revenue = l.chart().get_by_code("4000").unwrap().id();
+        let usd = daftari_core::Currency::new("USD", 2).unwrap();
+
+        let kes_fee = l
+            .draft(Date::new(2024, 6, 15).unwrap(), "kes fee")
+            .debit(till, Money::new(500, kes()))
+            .credit(revenue, Money::new(500, kes()));
+        l.post(kes_fee).unwrap();
+        let usd_fee = l
+            .draft(Date::new(2024, 6, 16).unwrap(), "usd fee")
+            .debit(usd_account, Money::new(300, usd))
+            .credit(revenue, Money::new(300, usd));
+        l.post(usd_fee).unwrap();
+
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap(), kes());
+        // Only the two fixed-currency accounts, so account.currency never
+        // resolves to Null here — each bucket is genuinely one currency.
+        let groups = group_accounts(
+            &ctx,
+            &[till, usd_account],
+            &["account".to_string(), "currency".to_string()],
+        )
+        .unwrap();
+
+        assert_eq!(groups.keys().collect::<Vec<_>>(), vec!["KES", "USD"]);
+        // Each bucket sums without hitting the mixed-currency guard.
+        for (key, accounts) in &groups {
+            let total = sum_balances(&ctx, accounts).unwrap();
+            assert_eq!(total.currency().code(), key.as_str());
+        }
+    }
 }
