@@ -161,3 +161,49 @@ See the runnable example on `eval`'s own doc comment
 inclusivity demonstrated together, and
 `crates/daftari-report/tests/eval_errors.rs` for every `EvalError` variant
 reached through a real evaluation rather than constructed by hand.
+
+## Aggregation and group-by
+
+Four aggregate functions are recognised: `sum`, `net`, `balance`, and
+`count`. All four operate over a **filtered set of accounts** (the `where`
+predicate, or every account in the chart if there is none) — this DSL
+aggregates per-account, not per-posting or per-entry.
+
+**`sum` vs `net`, the one distinction worth remembering:** `sum` totals each
+account's **raw** balance (Σ debits − Σ credits, unsigned by account type);
+`net` totals the **normal-signed** balance (the same figure
+`ReportContext::balance` and a balance sheet would show). The two agree for
+every ordinary account, and differ by construction for a **contra** account:
+a contra-asset sitting net-credit reads negative under `sum` but positive
+under `net`. Use `net` (or `balance`, which shares `net`'s semantics) when
+contra accounts might be in the aggregated set and the correctly-signed
+total matters; use `sum` for raw magnitudes regardless of type. `count`
+simply counts accounts and never touches a balance or a currency.
+
+**Mixed currencies are rejected, never silently combined.** `sum` and `net`
+error with `AggregateError::MixedCurrency` if the accounts being aggregated
+together span more than one currency — there is no implicit conversion.
+`group by account.currency` is the standard way to split a mixed-currency
+set into buckets that are each internally consistent before aggregating.
+
+**Grouping renders every value to a string key**, because `Value` has no
+total order of its own (there's no meaningful way to order a `Str` against
+an `Account` against `Null` in general) but every value renders
+deterministically to a string, and strings sort naturally — so group order
+is always ascending by rendered key, with no further configuration needed.
+`Null` (an account with no parent, no fixed currency, …) renders to the
+stable bucket `"(none)"` — grouping by `account.parent` never drops a root
+account, it puts every one of them in the same `"(none)"` group.
+
+**Empty results are explicit, never an error.** A `where` clause that
+matches nothing produces, for an ungrouped query, one row whose aggregate is
+the identity value for that kind (zero for `sum`/`net`/`balance`, zero for
+`count`) — not an error, not a missing row. A *grouped* query with nothing
+to group produces a `Report` with zero rows — an empty `Vec`, not a panic
+and not a sentinel error either.
+
+See the runnable example on `run_query`'s own doc comment
+(`crates/daftari-report/src/dsl/report.rs`) for the complete pipeline —
+tokenize, parse, filter, aggregate — in one place, and
+`crates/daftari-report/tests/full_pipeline.rs` for grouped and
+currency-bucketed queries run against a real ledger end to end.

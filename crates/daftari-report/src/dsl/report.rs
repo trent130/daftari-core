@@ -36,6 +36,35 @@ pub struct Report {
 /// Runs `query` against `ctx`: filters accounts by the predicate (or keeps
 /// every account if there is none), then aggregates — either as one
 /// ungrouped total or as one row per group.
+///
+/// ```
+/// use daftari_core::{ChartOfAccounts, Currency, Date, Money, Timestamp};
+/// use daftari_report::{parse_query, run_query, tokenize, ReportContext, Value};
+/// use daftari_store::{FixedClock, IdGenerator, Ledger};
+///
+/// # let chart_json = r#"[
+/// #   {"id": 1, "code": "1010", "name": "Cash", "type": "asset"},
+/// #   {"id": 2, "code": "4000", "name": "Revenue", "type": "revenue"}
+/// # ]"#;
+/// let chart = ChartOfAccounts::from_json(chart_json).unwrap();
+/// let mut ledger = Ledger::new(chart, FixedClock(Timestamp(0)), IdGenerator::new(1));
+/// let till = ledger.chart().get_by_code("1010").unwrap().id();
+/// let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+/// let kes = Currency::new("KES", 2).unwrap();
+/// let draft = ledger
+///     .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+///     .debit(till, Money::new(50_000, kes))
+///     .credit(revenue, Money::new(50_000, kes));
+/// ledger.post(draft).unwrap();
+///
+/// let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes);
+/// let tokens = tokenize(r#"sum(balance) where account.code == "1010""#).unwrap();
+/// let query = parse_query(&tokens).unwrap();
+/// let report = run_query(&query, &ctx).unwrap();
+///
+/// assert_eq!(report.rows.len(), 1);
+/// assert_eq!(report.rows[0].value, Value::Money(Money::new(50_000, kes)));
+/// ```
 pub fn run_query<C: Clock>(
     query: &Query,
     ctx: &ReportContext<C>,
