@@ -108,4 +108,45 @@ mod tests {
         sorted.sort();
         assert_eq!(keys, sorted);
     }
+
+    #[test]
+    fn root_accounts_with_a_null_parent_group_under_a_stable_none_bucket() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap(), kes());
+        let all: Vec<AccountId> = ctx.accounts().collect();
+        let groups =
+            group_accounts(&ctx, &all, &["account".to_string(), "parent".to_string()]).unwrap();
+
+        assert!(groups.contains_key("(none)"));
+        // Root accounts in the fixture: 1000, 1500, 2000, 3000, 4000 (every
+        // account with no parent).
+        let root_codes: Vec<&str> = groups["(none)"]
+            .iter()
+            .map(|&id| l.chart().get(id).unwrap().code())
+            .collect();
+        let mut sorted_roots = root_codes.clone();
+        sorted_roots.sort();
+        assert_eq!(sorted_roots, ["1000", "1500", "2000", "3000", "4000"]);
+
+        // Every account is accounted for somewhere — none silently dropped.
+        let total: usize = groups.values().map(|v| v.len()).sum();
+        assert_eq!(total, all.len());
+    }
+
+    #[test]
+    fn child_accounts_group_under_their_parents_own_code() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap(), kes());
+        let all: Vec<AccountId> = ctx.accounts().collect();
+        let groups =
+            group_accounts(&ctx, &all, &["account".to_string(), "parent".to_string()]).unwrap();
+        // 1010 and 1020 are children of 1000 "Cash and bank".
+        let cash_children: Vec<&str> = groups["1000"]
+            .iter()
+            .map(|&id| l.chart().get(id).unwrap().code())
+            .collect();
+        let mut sorted = cash_children.clone();
+        sorted.sort();
+        assert_eq!(sorted, ["1010", "1020"]);
+    }
 }
