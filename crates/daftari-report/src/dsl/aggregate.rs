@@ -1,33 +1,37 @@
 use daftari_core::{AccountId, Money};
 use daftari_store::Clock;
 
+use crate::dsl::aggregate_error::AggregateError;
 use crate::dsl::context::ReportContext;
-use crate::dsl::eval_error::EvalError;
 
 /// Sums the **raw** balances (unsigned by account type — see
-/// [`ReportContext::raw_balance`]) of every account in `accounts`, all in
-/// one currency. An empty `accounts` set sums to zero in the context's
-/// [`ReportContext::reporting_currency`], since there is no posted balance
-/// to infer a currency from otherwise.
-///
-/// Mixed currencies among `accounts` are rejected rather than silently
-/// combined — see the dedicated mixed-currency guard added alongside this
-/// function — so at this stage `sum_balances` assumes (and does not itself
-/// verify) that every account shares one currency; callers combine this with
-/// that guard.
+/// [`ReportContext::raw_balance`]) of every account in `accounts`, all of
+/// which must share one currency — mixed currencies are
+/// [`AggregateError::MixedCurrency`] rather than silently combined; a query
+/// spanning several currencies must `group by` currency first (or by
+/// anything else that happens to separate the currencies) so each group is
+/// aggregated on its own. An empty `accounts` set sums to zero in the
+/// context's [`ReportContext::reporting_currency`], since there is no posted
+/// balance to infer a currency from otherwise.
 pub fn sum_balances<C: Clock>(
     ctx: &ReportContext<C>,
     accounts: &[AccountId],
-) -> Result<Money, EvalError> {
+) -> Result<Money, AggregateError> {
     if accounts.is_empty() {
         return Ok(Money::zero(ctx.reporting_currency()));
     }
     let mut total = Money::zero(ctx.raw_balance(accounts[0])?.currency());
     for &account in accounts {
         let balance = ctx.raw_balance(account)?;
+        if balance.currency() != total.currency() {
+            return Err(AggregateError::MixedCurrency {
+                first: total.currency(),
+                second: balance.currency(),
+            });
+        }
         total = total
             .add(&balance)
-            .expect("sum_balances only called after the mixed-currency guard passes");
+            .expect("same-currency addition within Money's representable range");
     }
     Ok(total)
 }
@@ -77,5 +81,40 @@ mod tests {
         let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
         let total = sum_balances(&ctx, &[]).unwrap();
         assert_eq!(total, CoreMoney::zero(kes()));
+    }
+
+    #[test]
+    fn same_currency_accounts_sum_without_error() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let fee = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+            .debit(till, CoreMoney::new(700, kes()))
+            .credit(revenue, CoreMoney::new(700, kes()));
+        ledger.post(fee).unwrap();
+        let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
+        // Both revenue (posted in KES only so far) and till are KES.
+        assert!(sum_balances(&ctx, &[till, revenue]).is_ok());
+    }
+
+    #[test]
+    fn mixed_currency_accounts_are_rejected() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let usd_account = ledger.chart().get_by_code("1020").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let usd = Currency::new("USD", 2).unwrap();
+        // Give the USD account an actual nonzero posted balance so its raw
+        // balance really is USD, not just a fixed-but-unposted zero.
+        let usd_fee = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "usd fee")
+            .debit(usd_account, CoreMoney::new(300, usd))
+            .credit(revenue, CoreMoney::new(300, usd));
+        ledger.post(usd_fee).unwrap();
+        let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
+
+        let err = sum_balances(&ctx, &[till, usd_account]).unwrap_err();
+        assert!(matches!(err, AggregateError::MixedCurrency { .. }));
     }
 }

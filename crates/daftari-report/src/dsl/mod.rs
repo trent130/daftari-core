@@ -3,6 +3,7 @@
 //! account.parent` against a ledger.
 
 mod aggregate;
+mod aggregate_error;
 mod ast;
 mod context;
 mod error;
@@ -16,6 +17,7 @@ mod token;
 mod value;
 
 pub use aggregate::sum_balances;
+pub use aggregate_error::AggregateError;
 pub use ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
 pub use context::{ContextError, ReportContext};
 pub use error::LexError;
