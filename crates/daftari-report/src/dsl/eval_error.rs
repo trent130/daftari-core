@@ -2,6 +2,8 @@ use thiserror::Error;
 
 use daftari_core::AccountId;
 
+use crate::dsl::context::ContextError;
+
 /// Errors produced while evaluating a DSL expression.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum EvalError {
@@ -29,4 +31,10 @@ pub enum EvalError {
     /// itself, so this never fires through that path.
     #[error("account {0:?} referenced in evaluation does not exist")]
     DanglingAccountReference(AccountId),
+    /// A balance lookup needed for aggregation failed — introduced once
+    /// aggregation started calling [`crate::dsl::ReportContext::balance`]
+    /// and [`crate::dsl::ReportContext::raw_balance`] (Phase 18); unused
+    /// before then.
+    #[error(transparent)]
+    Context(#[from] ContextError),
 }

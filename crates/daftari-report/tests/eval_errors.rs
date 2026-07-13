@@ -17,7 +17,11 @@ fn ledger() -> Ledger<FixedClock> {
 #[test]
 fn unknown_field_is_reachable_through_eval() {
     let l = ledger();
-    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let ctx = ReportContext::new(
+        &l,
+        Date::new(2024, 6, 30).unwrap(),
+        daftari_core::Currency::new("KES", 2).unwrap(),
+    );
     let till = l.chart().get_by_code("1010").unwrap().id();
     let err = eval(&Expr::Field(vec!["made".into(), "up".into()]), &ctx, till).unwrap_err();
     assert_eq!(
@@ -29,7 +33,11 @@ fn unknown_field_is_reachable_through_eval() {
 #[test]
 fn type_mismatch_is_reachable_through_eval() {
     let l = ledger();
-    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let ctx = ReportContext::new(
+        &l,
+        Date::new(2024, 6, 30).unwrap(),
+        daftari_core::Currency::new("KES", 2).unwrap(),
+    );
     let till = l.chart().get_by_code("1010").unwrap().id();
     let expr = Expr::Binary {
         op: BinaryOp::Eq,
@@ -45,7 +53,11 @@ fn type_mismatch_is_reachable_through_eval() {
 #[test]
 fn not_boolean_is_reachable_through_eval() {
     let l = ledger();
-    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let ctx = ReportContext::new(
+        &l,
+        Date::new(2024, 6, 30).unwrap(),
+        daftari_core::Currency::new("KES", 2).unwrap(),
+    );
     let till = l.chart().get_by_code("1010").unwrap().id();
     let expr = Expr::Binary {
         op: BinaryOp::And,
@@ -61,7 +73,11 @@ fn not_boolean_is_reachable_through_eval() {
 #[test]
 fn dangling_account_reference_is_reachable_through_eval() {
     let l = ledger();
-    let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+    let ctx = ReportContext::new(
+        &l,
+        Date::new(2024, 6, 30).unwrap(),
+        daftari_core::Currency::new("KES", 2).unwrap(),
+    );
     // No account 999 exists in the fixture chart.
     let err = eval(
         &Expr::Field(vec!["account".into(), "type".into()]),

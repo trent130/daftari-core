@@ -58,7 +58,11 @@ mod tests {
     #[test]
     fn filtering_by_account_type_keeps_only_matching_accounts() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let predicate = eq_field_str(&["account", "type"], "revenue");
         let kept = filter_accounts(&ctx, &predicate).unwrap();
         // Exactly the fixture's one revenue account (4000).
@@ -69,7 +73,11 @@ mod tests {
     #[test]
     fn filtering_by_date_applies_the_same_context_date_to_every_row() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let predicate = Expr::Binary {
             op: BinaryOp::Eq,
             lhs: Box::new(Expr::Field(vec!["date".into()])),
@@ -86,7 +94,11 @@ mod tests {
     #[test]
     fn a_combined_predicate_narrows_further_than_either_alone() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let is_asset = eq_field_str(&["account", "type"], "asset");
         let has_kes_currency = eq_field_str(&["account", "currency"], "KES");
         let combined = Expr::Binary {
@@ -105,7 +117,11 @@ mod tests {
     #[test]
     fn a_predicate_that_never_matches_yields_an_empty_set() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let predicate = eq_field_str(&["account", "type"], "nonexistent-type");
         assert!(filter_accounts(&ctx, &predicate).unwrap().is_empty());
     }

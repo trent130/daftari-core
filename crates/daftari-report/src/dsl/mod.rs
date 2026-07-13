@@ -2,6 +2,7 @@
 //! expressions like `sum(balance) where account.type == "expense" group by
 //! account.parent` against a ledger.
 
+mod aggregate;
 mod ast;
 mod context;
 mod error;
@@ -14,6 +15,7 @@ mod parser;
 mod token;
 mod value;
 
+pub use aggregate::sum_balances;
 pub use ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
 pub use context::{ContextError, ReportContext};
 pub use error::LexError;

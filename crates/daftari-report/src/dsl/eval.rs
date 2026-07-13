@@ -22,7 +22,7 @@ use crate::dsl::value::Value;
 /// let chart = ChartOfAccounts::from_json(chart_json).unwrap();
 /// let ledger = Ledger::new(chart, FixedClock(Timestamp(0)), IdGenerator::new(1));
 /// let cash = ledger.chart().get_by_code("1000").unwrap().id();
-/// let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap());
+/// let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), daftari_core::Currency::new("KES", 2).unwrap());
 ///
 /// // Null semantics: this top-level account has no parent, so
 /// // account.parent is Null, and comparing it to anything — even itself —
@@ -329,7 +329,11 @@ mod tests {
     #[test]
     fn an_int_literal_evaluates_to_itself() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let value = eval(&Expr::Literal(Literal::Int(42)), &ctx, till).unwrap();
         assert_eq!(value, Value::Int(42));
@@ -338,7 +342,11 @@ mod tests {
     #[test]
     fn account_type_resolves_to_a_string() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let value = eval(
             &Expr::Field(vec!["account".into(), "type".into()]),
@@ -352,7 +360,11 @@ mod tests {
     #[test]
     fn account_parent_is_null_when_there_is_none() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         // 1000 "Cash and bank" is a top-level account with no parent.
         let cash = l.chart().get_by_code("1000").unwrap().id();
         let value = eval(
@@ -367,7 +379,11 @@ mod tests {
     #[test]
     fn account_currency_is_null_for_a_multi_currency_account() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         // 4000 revenue has no fixed currency.
         let revenue = l.chart().get_by_code("4000").unwrap().id();
         let value = eval(
@@ -382,7 +398,11 @@ mod tests {
     #[test]
     fn an_unknown_field_path_errors() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let err = eval(&Expr::Field(vec!["nonsense".into()]), &ctx, till).unwrap_err();
         assert_eq!(err, EvalError::UnknownField(vec!["nonsense".to_string()]));
@@ -391,7 +411,11 @@ mod tests {
     #[test]
     fn same_type_comparisons_evaluate_correctly() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let five_eq_five = Expr::Binary {
             op: BinaryOp::Eq,
@@ -421,7 +445,11 @@ mod tests {
     #[test]
     fn a_cross_type_comparison_is_a_type_mismatch() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Binary {
             op: BinaryOp::Eq,
@@ -467,7 +495,11 @@ mod tests {
     #[test]
     fn and_short_circuits_and_never_evaluates_an_erroring_rhs() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Binary {
             op: BinaryOp::And,
@@ -482,7 +514,11 @@ mod tests {
     #[test]
     fn or_short_circuits_and_never_evaluates_an_erroring_rhs() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Binary {
             op: BinaryOp::Or,
@@ -495,7 +531,11 @@ mod tests {
     #[test]
     fn and_evaluates_rhs_when_lhs_is_true() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Binary {
             op: BinaryOp::And,
@@ -508,7 +548,11 @@ mod tests {
     #[test]
     fn not_inverts_a_boolean() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Unary {
             op: UnaryOp::Not,
@@ -520,7 +564,11 @@ mod tests {
     #[test]
     fn not_on_a_non_boolean_errors() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Unary {
             op: UnaryOp::Not,
@@ -565,7 +613,11 @@ mod tests {
     #[test]
     fn a_predicate_touching_a_null_field_evaluates_false_and_filters_out() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         // 1000 "Cash and bank" has no parent: account.parent is Null.
         let cash = l.chart().get_by_code("1000").unwrap().id();
         let predicate = Expr::Binary {
@@ -593,14 +645,22 @@ mod tests {
             Expr::Literal(Literal::Date(Date::new(2024, 6, 1).unwrap())),
             Expr::Literal(Literal::Date(Date::new(2024, 6, 30).unwrap())),
         );
-        let ctx_low = ReportContext::new(&l, Date::new(2024, 6, 1).unwrap());
+        let ctx_low = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 1).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         assert_eq!(eval(&expr, &ctx_low, till).unwrap(), Value::Bool(true));
     }
 
     #[test]
     fn a_date_on_the_high_edge_of_the_range_is_in() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = in_range(
             Expr::Field(vec!["date".into()]),
@@ -613,7 +673,11 @@ mod tests {
     #[test]
     fn a_date_just_outside_the_range_is_out() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 7, 1).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 7, 1).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = in_range(
             Expr::Field(vec!["date".into()]),
@@ -626,7 +690,11 @@ mod tests {
     #[test]
     fn a_reversed_range_still_behaves_as_expected() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 15).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 15).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         // Written backwards: high bound first. Evaluation still treats it as
         // the range [low, high].
@@ -641,7 +709,11 @@ mod tests {
     #[test]
     fn a_many_element_list_is_set_membership() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Binary {
             op: BinaryOp::In,
@@ -658,7 +730,11 @@ mod tests {
     #[test]
     fn a_value_not_in_the_set_is_false() {
         let l = ledger();
-        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap());
+        let ctx = ReportContext::new(
+            &l,
+            Date::new(2024, 6, 30).unwrap(),
+            daftari_core::Currency::new("KES", 2).unwrap(),
+        );
         let till = l.chart().get_by_code("1010").unwrap().id();
         let expr = Expr::Binary {
             op: BinaryOp::In,
