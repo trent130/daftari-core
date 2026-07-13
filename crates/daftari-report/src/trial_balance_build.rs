@@ -92,7 +92,7 @@ mod tests {
     }
 
     fn chart() -> ChartOfAccounts {
-        ChartOfAccounts::from_json(include_str!("../../fixtures/chart.json")).unwrap()
+        ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap()
     }
 
     #[test]

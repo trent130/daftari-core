@@ -6,6 +6,7 @@ mod dsl;
 mod fx_change;
 mod snapshot;
 mod trial_balance;
+mod trial_balance_build;
 mod valuation;
 
 pub use dated_rates::{DatedRateError, DatedRateTable};
@@ -18,4 +19,5 @@ pub use dsl::{
 pub use fx_change::{fx_gain_loss, realised_fx_gain_loss, unrealised_fx_gain_loss};
 pub use snapshot::ValuationSnapshot;
 pub use trial_balance::{TrialBalance, TrialBalanceRow};
+pub use trial_balance_build::{build_trial_balance, TrialBalanceError};
 pub use valuation::{valuation, ValuationError};
