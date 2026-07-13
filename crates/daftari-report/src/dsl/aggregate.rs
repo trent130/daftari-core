@@ -43,6 +43,45 @@ pub fn count_accounts(accounts: &[AccountId]) -> usize {
     accounts.len()
 }
 
+/// Sums the **normal-signed** balances (see [`ReportContext::balance`]) of
+/// every account in `accounts` — the evaluation behind `net(...)`. Same
+/// mixed-currency guard and empty-set-is-zero behavior as
+/// [`sum_balances`]; the only difference is which balance each account
+/// contributes.
+///
+/// This is where `sum` and `net` genuinely diverge: for an ordinary
+/// (non-contra) account the two agree, since normal-signed balance and raw
+/// balance are the same number. For a **contra** account they differ by
+/// construction — a contra-asset sitting net-credit reads negative under
+/// `sum` (raw, unsigned by type) but positive under `net` (normal-signed,
+/// honoring the account's own normal side). Use `net` whenever contra
+/// accounts might be in the aggregated set and the correct signed total
+/// matters (e.g. summing an asset and its contra-asset to get net book
+/// value); use `sum` when raw magnitudes are what's wanted regardless of
+/// type.
+pub fn net_balances<C: Clock>(
+    ctx: &ReportContext<C>,
+    accounts: &[AccountId],
+) -> Result<Money, AggregateError> {
+    if accounts.is_empty() {
+        return Ok(Money::zero(ctx.reporting_currency()));
+    }
+    let mut total = Money::zero(ctx.balance(accounts[0])?.currency());
+    for &account in accounts {
+        let balance = ctx.balance(account)?;
+        if balance.currency() != total.currency() {
+            return Err(AggregateError::MixedCurrency {
+                first: total.currency(),
+                second: balance.currency(),
+            });
+        }
+        total = total
+            .add(&balance)
+            .expect("same-currency addition within Money's representable range");
+    }
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +175,55 @@ mod tests {
     #[test]
     fn count_of_an_empty_set_is_zero() {
         assert_eq!(count_accounts(&[]), 0);
+    }
+
+    #[test]
+    fn net_agrees_with_sum_for_an_ordinary_account() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let fee = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+            .debit(till, CoreMoney::new(500, kes()))
+            .credit(revenue, CoreMoney::new(500, kes()));
+        ledger.post(fee).unwrap();
+        let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
+        assert_eq!(
+            net_balances(&ctx, &[till]).unwrap(),
+            sum_balances(&ctx, &[till]).unwrap()
+        );
+    }
+
+    #[test]
+    fn net_honours_the_normal_side_for_a_contra_account_while_sum_does_not() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        // 1510 Accumulated depreciation is a contra-asset (normal side
+        // credit even though its type is asset).
+        let depreciation = ledger.chart().get_by_code("1510").unwrap().id();
+        let equity = ledger.chart().get_by_code("3000").unwrap().id();
+        let wear = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "depreciation")
+            .debit(equity, CoreMoney::new(3_000, kes()))
+            .credit(depreciation, CoreMoney::new(3_000, kes()));
+        ledger.post(wear).unwrap();
+        let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
+
+        // sum() is raw: credit-heavy reads negative.
+        assert_eq!(
+            sum_balances(&ctx, &[depreciation]).unwrap(),
+            CoreMoney::new(-3_000, kes())
+        );
+        // net() is normal-signed: the same contra account reads positive.
+        assert_eq!(
+            net_balances(&ctx, &[depreciation]).unwrap(),
+            CoreMoney::new(3_000, kes())
+        );
+    }
+
+    #[test]
+    fn net_of_an_empty_set_is_zero_in_the_reporting_currency() {
+        let ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
+        assert_eq!(net_balances(&ctx, &[]).unwrap(), CoreMoney::zero(kes()));
     }
 }

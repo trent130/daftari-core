@@ -16,7 +16,7 @@ mod parser;
 mod token;
 mod value;
 
-pub use aggregate::{count_accounts, sum_balances};
+pub use aggregate::{count_accounts, net_balances, sum_balances};
 pub use aggregate_error::AggregateError;
 pub use ast::{BinaryOp, Expr, Literal, Query, UnaryOp};
 pub use context::{ContextError, ReportContext};
