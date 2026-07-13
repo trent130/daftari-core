@@ -14,6 +14,7 @@ mod group;
 mod lexer;
 mod parse_error;
 mod parser;
+mod report;
 mod token;
 mod value;
 
@@ -29,5 +30,6 @@ pub use group::group_accounts;
 pub use lexer::{line_col, tokenize};
 pub use parse_error::ParseError;
 pub use parser::{parse_expr, parse_query};
+pub use report::{run_query, Report, ReportRow};
 pub use token::{Keyword, Span, Token, TokenKind};
 pub use value::Value;
