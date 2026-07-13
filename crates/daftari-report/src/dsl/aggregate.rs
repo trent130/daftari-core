@@ -36,6 +36,13 @@ pub fn sum_balances<C: Clock>(
     Ok(total)
 }
 
+/// Counts the accounts in `accounts` — the evaluation behind `count(...)`.
+/// An empty set counts to zero; there is no error path, since counting
+/// never needs to resolve a balance or a currency.
+pub fn count_accounts(accounts: &[AccountId]) -> usize {
+    accounts.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +123,18 @@ mod tests {
 
         let err = sum_balances(&ctx, &[till, usd_account]).unwrap_err();
         assert!(matches!(err, AggregateError::MixedCurrency { .. }));
+    }
+
+    #[test]
+    fn count_reports_the_size_of_a_filtered_set() {
+        let ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        assert_eq!(count_accounts(&[till, revenue]), 2);
+    }
+
+    #[test]
+    fn count_of_an_empty_set_is_zero() {
+        assert_eq!(count_accounts(&[]), 0);
     }
 }
