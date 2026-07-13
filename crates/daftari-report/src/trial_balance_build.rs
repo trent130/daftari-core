@@ -167,4 +167,52 @@ mod tests {
         sorted.sort();
         assert_eq!(codes, sorted);
     }
+
+    #[test]
+    fn a_trial_balance_nets_to_zero_with_a_two_leg_entry() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let draft = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+            .debit(till, Money::new(1_234, kes()))
+            .credit(revenue, Money::new(1_234, kes()));
+        ledger.post(draft).unwrap();
+
+        let tb = build_trial_balance(
+            &ledger,
+            Date::new(2024, 6, 30).unwrap(),
+            &RateTable::new(),
+            kes(),
+            Rounding::HalfUp,
+        )
+        .unwrap();
+        assert_eq!(tb.total_debit, tb.total_credit);
+    }
+
+    #[test]
+    fn a_trial_balance_nets_to_zero_with_a_three_leg_entry() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+        // Three legs: one debit split across two credits.
+        let draft = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "three-leg entry")
+            .debit(till, Money::new(3_000, kes()))
+            .credit(revenue, Money::new(1_500, kes()))
+            .credit(payable, Money::new(1_500, kes()));
+        ledger.post(draft).unwrap();
+
+        let tb = build_trial_balance(
+            &ledger,
+            Date::new(2024, 6, 30).unwrap(),
+            &RateTable::new(),
+            kes(),
+            Rounding::HalfUp,
+        )
+        .unwrap();
+        assert_eq!(tb.total_debit, tb.total_credit);
+        assert_eq!(tb.total_debit, Money::new(3_000, kes()));
+    }
 }
