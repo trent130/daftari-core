@@ -211,4 +211,42 @@ mod tests {
         // Both boundary-dated postings are counted: 500 + 500 = 1,000.
         assert_eq!(is.total_revenue, Money::new(1_000, kes()));
     }
+
+    #[test]
+    fn a_transaction_on_the_opening_day_is_included_and_the_day_before_is_not() {
+        let mut ledger = Ledger::new(
+            chart_with_expense(),
+            FixedClock(Timestamp(0)),
+            IdGenerator::new(1),
+        );
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+
+        // One posting exactly on the range's opening day.
+        let opening_day = ledger
+            .draft(Date::new(2024, 6, 1).unwrap(), "opening day fee")
+            .debit(till, Money::new(200, kes()))
+            .credit(revenue, Money::new(200, kes()));
+        ledger.post(opening_day).unwrap();
+        // One posting the day before the range starts.
+        let day_before = ledger
+            .draft(Date::new(2024, 5, 31).unwrap(), "prior period fee")
+            .debit(till, Money::new(900, kes()))
+            .credit(revenue, Money::new(900, kes()));
+        ledger.post(day_before).unwrap();
+
+        let is = build_income_statement(
+            &ledger,
+            Date::new(2024, 6, 1).unwrap(),
+            Date::new(2024, 6, 30).unwrap(),
+            &RateTable::new(),
+            kes(),
+            Rounding::HalfUp,
+        )
+        .unwrap();
+
+        // Only the opening-day posting counts; the day-before one is
+        // entirely excluded, not partially or double-counted.
+        assert_eq!(is.total_revenue, Money::new(200, kes()));
+    }
 }
