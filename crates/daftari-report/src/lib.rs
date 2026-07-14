@@ -1,6 +1,7 @@
 //! Reporting support for daftari: multi-currency valuation, FX gain/loss, and
 //! (in later phases) reconciliation matching and standard reports.
 
+mod balance_sheet;
 mod dated_rates;
 mod dsl;
 mod fx_change;
@@ -9,6 +10,9 @@ mod trial_balance;
 mod trial_balance_build;
 mod valuation;
 
+pub use balance_sheet::{
+    build_balance_sheet, BalanceSheet, BalanceSheetError, BalanceSheetLine, BalanceSheetSection,
+};
 pub use dated_rates::{DatedRateError, DatedRateTable};
 pub use dsl::{
     count_accounts, eval, filter_accounts, group_accounts, line_col, net_balances, parse_expr,
