@@ -12,7 +12,8 @@ mod trial_balance_build;
 mod valuation;
 
 pub use balance_sheet::{
-    build_balance_sheet, BalanceSheet, BalanceSheetError, BalanceSheetLine, BalanceSheetSection,
+    build_balance_sheet, build_balance_sheet_with_net_income, BalanceSheet, BalanceSheetError,
+    BalanceSheetLine, BalanceSheetSection, BalanceSheetWithNetIncomeError,
 };
 pub use dated_rates::{DatedRateError, DatedRateTable};
 pub use dsl::{

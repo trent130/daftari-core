@@ -7,14 +7,16 @@ use daftari_store::{Clock, Ledger};
 use crate::valuation::{valuation, ValuationError};
 
 /// One line of a [`BalanceSheetSection`]: a root account's subtree, rolled
-/// up and valued into the reporting currency.
+/// up and valued into the reporting currency. `account` is `None` only for
+/// the synthetic net-income line [`build_balance_sheet_with_net_income`]
+/// adds to equity — every other line corresponds to a real chart account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceSheetLine {
-    /// The root account this line rolls up.
-    pub account: AccountId,
-    /// The root account's code.
+    /// The root account this line rolls up, or `None` for a synthetic line.
+    pub account: Option<AccountId>,
+    /// The root account's code, or a synthetic label.
     pub code: String,
-    /// The root account's name.
+    /// The root account's name, or a synthetic label.
     pub name: String,
     /// The subtree's normal-signed, valued total.
     pub amount: Money,
@@ -126,7 +128,7 @@ fn build_section<C: Clock>(
         let valued = valuation(&rollup, reporting_currency, rate_table, mode)?;
         total = total.add(&valued).expect("same-currency addition");
         lines.push(BalanceSheetLine {
-            account: id,
+            account: Some(id),
             code: account.code().to_string(),
             name: account.name().to_string(),
             amount: valued,
@@ -138,6 +140,61 @@ fn build_section<C: Clock>(
         lines,
         total,
     })
+}
+
+/// Builds a balance sheet the same way [`build_balance_sheet`] does, then
+/// folds in a **synthetic** equity line for net income earned over
+/// `period_start..=as_of` (via [`crate::build_income_statement`]) — as if a
+/// closing entry had already rolled that income into equity, without
+/// actually posting one to the ledger.
+///
+/// This is what makes the fundamental accounting identity hold for a period
+/// that hasn't been formally closed yet: **assets = liabilities + equity**,
+/// where equity here includes the still-open period's net income. Without
+/// this synthetic line, an open period's balance sheet would not balance —
+/// the earned income sits in revenue and expense accounts, which this
+/// function's `build_balance_sheet` half does not roll into equity at all
+/// (revenue and expense have no equity-type root to roll under).
+pub fn build_balance_sheet_with_net_income<C: Clock>(
+    ledger: &Ledger<C>,
+    period_start: Date,
+    as_of: Date,
+    rate_table: &RateTable,
+    reporting_currency: daftari_core::Currency,
+    mode: Rounding,
+) -> Result<BalanceSheet, BalanceSheetWithNetIncomeError> {
+    let mut sheet = build_balance_sheet(ledger, as_of, rate_table, reporting_currency, mode)?;
+    let income = crate::income_statement::build_income_statement(
+        ledger,
+        period_start,
+        as_of,
+        rate_table,
+        reporting_currency,
+        mode,
+    )?;
+    sheet.equity.lines.push(BalanceSheetLine {
+        account: None,
+        code: "NET-INCOME".to_string(),
+        name: "Net income (unposted)".to_string(),
+        amount: income.net_income,
+    });
+    sheet.equity.total = sheet
+        .equity
+        .total
+        .add(&income.net_income)
+        .expect("same-currency addition");
+    Ok(sheet)
+}
+
+/// Error produced by [`build_balance_sheet_with_net_income`].
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum BalanceSheetWithNetIncomeError {
+    /// Building the underlying balance sheet failed.
+    #[error(transparent)]
+    BalanceSheet(#[from] BalanceSheetError),
+    /// Building the income statement for the synthetic line failed.
+    #[error(transparent)]
+    IncomeStatement(#[from] crate::income_statement::IncomeStatementError),
 }
 
 #[cfg(test)]
@@ -211,5 +268,34 @@ mod tests {
         // 1500's rollup nets the contra child: 10,000 - 3,000 = 7,000.
         let equipment_line = bs.assets.lines.iter().find(|l| l.code == "1500").unwrap();
         assert_eq!(equipment_line.amount, Money::new(7_000, kes()));
+    }
+
+    #[test]
+    fn net_income_folded_into_equity_makes_the_balance_sheet_balance() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+
+        // Revenue earned but never closed to equity via a posted entry.
+        let income = ledger
+            .draft(Date::new(2024, 6, 10).unwrap(), "fee")
+            .debit(till, Money::new(1_000, kes()))
+            .credit(revenue, Money::new(1_000, kes()));
+        ledger.post(income).unwrap();
+
+        let bs = build_balance_sheet_with_net_income(
+            &ledger,
+            Date::new(2024, 1, 1).unwrap(),
+            Date::new(2024, 6, 30).unwrap(),
+            &RateTable::new(),
+            kes(),
+            Rounding::HalfUp,
+        )
+        .unwrap();
+
+        // A = L + E, where E includes the unposted net income line.
+        let liabilities_plus_equity = bs.liabilities.total.add(&bs.equity.total).unwrap();
+        assert_eq!(bs.assets.total, liabilities_plus_equity);
+        assert_eq!(bs.assets.total, Money::new(1_000, kes()));
     }
 }
