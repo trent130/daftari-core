@@ -215,4 +215,49 @@ mod tests {
         assert_eq!(tb.total_debit, tb.total_credit);
         assert_eq!(tb.total_debit, Money::new(3_000, kes()));
     }
+
+    #[test]
+    fn multi_currency_accounts_are_valued_into_one_reporting_currency() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let usd_account = ledger.chart().get_by_code("1020").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let usd = Currency::new("USD", 2).unwrap();
+
+        let kes_fee = ledger
+            .draft(Date::new(2024, 6, 10).unwrap(), "kes fee")
+            .debit(till, Money::new(10_000, kes()))
+            .credit(revenue, Money::new(10_000, kes()));
+        ledger.post(kes_fee).unwrap();
+        let usd_fee = ledger
+            .draft(Date::new(2024, 6, 12).unwrap(), "usd fee")
+            .debit(usd_account, Money::new(10_000, usd))
+            .credit(revenue, Money::new(10_000, usd));
+        ledger.post(usd_fee).unwrap();
+
+        let mut rate_table = RateTable::new();
+        // 1 USD = 130 KES.
+        rate_table.insert(usd, kes(), daftari_core::Rate::new(130, 1).unwrap());
+
+        let tb = build_trial_balance(
+            &ledger,
+            Date::new(2024, 6, 30).unwrap(),
+            &rate_table,
+            kes(),
+            Rounding::HalfUp,
+        )
+        .unwrap();
+
+        // The USD account (100.00 USD) values to 13,000.00 KES.
+        let usd_row = tb.rows.iter().find(|r| r.code == "1020").unwrap();
+        assert_eq!(usd_row.debit, Money::new(1_300_000, kes()));
+        // Revenue's raw balance spans both currencies (100.00 KES credit +
+        // 100.00 USD credit); valued together that's 100.00 + 13,000.00 =
+        // 13,100.00 KES on the credit side.
+        let revenue_row = tb.rows.iter().find(|r| r.code == "4000").unwrap();
+        assert_eq!(revenue_row.credit, Money::new(1_310_000, kes()));
+        // The whole trial balance still nets to zero once everything is in
+        // one currency.
+        assert_eq!(tb.total_debit, tb.total_credit);
+    }
 }
