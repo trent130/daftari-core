@@ -1,0 +1,40 @@
+{
+  "from": "2024-06-01",
+  "to": "2024-06-30",
+  "revenue": [
+    {
+      "account": 8,
+      "code": "4000",
+      "name": "Consulting revenue",
+      "amount": {
+        "minor_units": 29200000,
+        "currency": {
+          "code": "KES",
+          "exponent": 2
+        }
+      }
+    }
+  ],
+  "expense": [],
+  "total_revenue": {
+    "minor_units": 29200000,
+    "currency": {
+      "code": "KES",
+      "exponent": 2
+    }
+  },
+  "total_expense": {
+    "minor_units": 0,
+    "currency": {
+      "code": "KES",
+      "exponent": 2
+    }
+  },
+  "net_income": {
+    "minor_units": 29200000,
+    "currency": {
+      "code": "KES",
+      "exponent": 2
+    }
+  }
+}
