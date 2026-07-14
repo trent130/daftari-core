@@ -5,6 +5,7 @@ mod balance_sheet;
 mod dated_rates;
 mod dsl;
 mod fx_change;
+mod income_statement;
 mod snapshot;
 mod trial_balance;
 mod trial_balance_build;
@@ -21,6 +22,9 @@ pub use dsl::{
     ReportRow, Span, Token, TokenKind, UnaryOp, Value,
 };
 pub use fx_change::{fx_gain_loss, realised_fx_gain_loss, unrealised_fx_gain_loss};
+pub use income_statement::{
+    build_income_statement, IncomeStatement, IncomeStatementError, IncomeStatementLine,
+};
 pub use snapshot::ValuationSnapshot;
 pub use trial_balance::{TrialBalance, TrialBalanceRow};
 pub use trial_balance_build::{build_trial_balance, TrialBalanceError};
