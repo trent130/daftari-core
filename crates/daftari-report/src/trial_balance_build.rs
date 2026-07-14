@@ -31,6 +31,36 @@ pub enum TrialBalanceError {
 /// real trial balance presents it, without any special-casing for
 /// "contra-ness" in this function — the sign already carries that
 /// information.
+///
+/// ```
+/// use daftari_core::{ChartOfAccounts, Currency, Date, Money, RateTable, Rounding, Timestamp};
+/// use daftari_report::build_trial_balance;
+/// use daftari_store::{FixedClock, IdGenerator, Ledger};
+///
+/// # let chart_json = r#"[
+/// #   {"id": 1, "code": "1010", "name": "Cash", "type": "asset"},
+/// #   {"id": 2, "code": "4000", "name": "Revenue", "type": "revenue"}
+/// # ]"#;
+/// let chart = ChartOfAccounts::from_json(chart_json).unwrap();
+/// let mut ledger = Ledger::new(chart, FixedClock(Timestamp(0)), IdGenerator::new(1));
+/// let till = ledger.chart().get_by_code("1010").unwrap().id();
+/// let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+/// let kes = Currency::new("KES", 2).unwrap();
+/// let draft = ledger
+///     .draft(Date::new(2024, 6, 15).unwrap(), "fee")
+///     .debit(till, Money::new(50_000, kes))
+///     .credit(revenue, Money::new(50_000, kes));
+/// ledger.post(draft).unwrap();
+///
+/// let tb = build_trial_balance(
+///     &ledger,
+///     Date::new(2024, 6, 30).unwrap(),
+///     &RateTable::new(),
+///     kes,
+///     Rounding::HalfUp,
+/// ).unwrap();
+/// assert_eq!(tb.total_debit, tb.total_credit);
+/// ```
 pub fn build_trial_balance<C: Clock>(
     ledger: &daftari_store::Ledger<C>,
     as_of: Date,
