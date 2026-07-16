@@ -18,7 +18,7 @@ mod temporal;
 pub use balance::BalanceError;
 pub use clock::{Clock, FixedClock, VirtualClock};
 pub use event::{Event, Sequenced};
-pub use idempotency::IdempotencyKey;
+pub use idempotency::{IdempotencyError, IdempotencyKey};
 pub use ids::IdGenerator;
 pub use ledger::{Draft, Ledger, LedgerError};
 pub use log::{EventLog, LogError};
