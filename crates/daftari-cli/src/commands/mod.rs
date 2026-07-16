@@ -3,5 +3,7 @@
 //! tests without spawning a subprocess.
 
 pub mod load;
+pub mod post;
 
 pub use load::{load, LoadSummary};
+pub use post::{post, PostArgs, PostSummary};

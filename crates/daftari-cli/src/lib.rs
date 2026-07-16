@@ -4,9 +4,10 @@
 mod cli;
 mod commands;
 mod error;
+mod state;
 
 pub use cli::{Cli, Command, LoadArgs};
-pub use commands::{load, LoadSummary};
+pub use commands::{load, post, LoadSummary, PostArgs, PostSummary};
 pub use error::CliError;
 
 use clap::Parser;

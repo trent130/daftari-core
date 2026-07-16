@@ -29,6 +29,8 @@ pub struct Cli {
 pub enum Command {
     /// Load a chart of accounts and journal into fresh ledger state.
     Load(LoadArgs),
+    /// Post one entry, described by a JSON file, to existing ledger state.
+    Post(crate::commands::PostArgs),
 }
 
 /// Arguments for the `load` command.
@@ -129,6 +131,7 @@ mod tests {
                 assert_eq!(args.journal, "my_journal.json");
                 assert_eq!(args.state, "my_state.json");
             }
+            Command::Post(_) => panic!("expected Load"),
         }
     }
 }
