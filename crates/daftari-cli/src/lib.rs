@@ -2,8 +2,12 @@
 //! together into one command-line tool.
 
 mod cli;
+mod commands;
+mod error;
 
 pub use cli::{Cli, Command, LoadArgs};
+pub use commands::{load, LoadSummary};
+pub use error::CliError;
 
 use clap::Parser;
 
