@@ -37,9 +37,21 @@ pub enum CliError {
     /// Posting an entry to the ledger failed.
     #[error(transparent)]
     Ledger(#[from] daftari_store::LedgerError),
+    /// A balance query failed (no postings and no fixed currency to
+    /// denominate a zero in, or postings spanning more than one currency
+    /// with nothing to resolve a single figure from).
+    #[error(transparent)]
+    Balance(#[from] daftari_store::BalanceError),
     /// A required `--as-of` date was not supplied.
     #[error("this command requires --as-of")]
     MissingAsOf,
+    /// An `--account <code>` flag named a code not present in the chart.
+    #[error("no account with code {0:?} in the chart")]
+    UnknownAccountCode(String),
+    /// A single-currency balance was requested for an account whose history
+    /// spans more than one currency.
+    #[error("account {0:?} has balances in more than one currency; use `report` instead")]
+    AmbiguousCurrency(String),
     /// The `--key` flag's value was not a valid idempotency key (currently,
     /// only an empty string is invalid).
     #[error(transparent)]

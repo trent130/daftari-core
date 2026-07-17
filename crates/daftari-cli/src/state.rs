@@ -5,7 +5,7 @@ use crate::error::CliError;
 
 /// Reads a chart-of-accounts fixture and a persisted event log, resuming a
 /// [`Ledger`] positioned exactly where the log left off: the id generator
-/// seeded past the highest entry id the log contains, and the clock seeded
+/// seeded past the highest `EntryId` the log contains, and the clock seeded
 /// past the log's own head timestamp. A command that only reads state
 /// (`balance`, `report`, `reconcile`) and one that appends to it (`post`,
 /// `close`) both start from this same resumed ledger.
