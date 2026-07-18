@@ -1,3 +1,5 @@
+use serde::Serialize;
+
 use daftari_core::AccountId;
 use daftari_store::Clock;
 
@@ -11,7 +13,7 @@ use crate::dsl::value::Value;
 
 /// One row of a [`Report`]: a group key (absent when the query had no
 /// `group by`) and the aggregate value computed over that group.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReportRow {
     /// The rendered group key this row belongs to, or `None` for an
     /// ungrouped query's single row.
@@ -27,7 +29,7 @@ pub struct ReportRow {
 /// group, so there are no rows — never an error; an *ungrouped* empty set
 /// still produces one row, whose aggregate is the identity value (zero, or
 /// a count of zero) for that aggregate kind.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     /// Every row, in group-key order (or the single ungrouped row).
     pub rows: Vec<ReportRow>,

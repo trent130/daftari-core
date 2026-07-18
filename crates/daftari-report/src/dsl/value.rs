@@ -1,3 +1,5 @@
+use serde::Serialize;
+
 use daftari_core::{AccountId, Date, Money};
 
 /// A runtime value produced by evaluating a DSL expression.
@@ -6,7 +8,7 @@ use daftari_core::{AccountId, Date, Money};
 /// field (an account with no parent, or no fixed currency) evaluates to
 /// `Null` rather than making field access itself fail. See
 /// `docs/dsl.md` for how `Null` behaves in comparisons.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum Value {
     /// A monetary amount in a specific currency.
     Money(Money),
