@@ -2,8 +2,10 @@
 //! argument parsing (`crate::cli`) so they can be exercised directly by
 //! tests without spawning a subprocess.
 
+pub mod balance;
 pub mod load;
 pub mod post;
 
+pub use balance::{balance, BalanceArgs, BalanceSummary};
 pub use load::{load, LoadSummary};
 pub use post::{post, PostArgs, PostSummary};

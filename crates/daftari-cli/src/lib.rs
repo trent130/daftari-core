@@ -7,7 +7,9 @@ mod error;
 mod state;
 
 pub use cli::{Cli, Command, LoadArgs};
-pub use commands::{load, post, LoadSummary, PostArgs, PostSummary};
+pub use commands::{
+    balance, load, post, BalanceArgs, BalanceSummary, LoadSummary, PostArgs, PostSummary,
+};
 pub use error::CliError;
 
 use clap::Parser;

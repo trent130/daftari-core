@@ -46,9 +46,7 @@ pub fn balance(args: &BalanceArgs, as_of: Date) -> Result<BalanceSummary, CliErr
         None => {
             let mut iter = normal.into_iter();
             match (iter.next(), iter.next()) {
-                (None, _) => {
-                    return Err(daftari_store::BalanceError::NoCurrency(account_id).into())
-                }
+                (None, _) => return Err(daftari_store::BalanceError::NoCurrency(account_id).into()),
                 (Some((currency, minor)), None) => Money::new(minor, currency),
                 (Some(_), Some(_)) => {
                     return Err(CliError::AmbiguousCurrency(args.account.clone()))
@@ -79,7 +77,8 @@ mod tests {
 
     fn sample_chart_json() -> &'static str {
         r#"[
-            {"id": 1, "code": "1010", "name": "Cash", "type": "asset"},
+            {"id": 1, "code": "1010", "name": "Cash", "type": "asset",
+             "currency": {"code": "KES", "exponent": 2}},
             {"id": 2, "code": "4000", "name": "Revenue", "type": "revenue"}
         ]"#
     }

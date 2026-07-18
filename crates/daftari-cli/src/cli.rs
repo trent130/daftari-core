@@ -31,6 +31,8 @@ pub enum Command {
     Load(LoadArgs),
     /// Post one entry, described by a JSON file, to existing ledger state.
     Post(crate::commands::PostArgs),
+    /// Report one account's balance as of `--as-of`.
+    Balance(crate::commands::BalanceArgs),
 }
 
 /// Arguments for the `load` command.
@@ -132,6 +134,7 @@ mod tests {
                 assert_eq!(args.state, "my_state.json");
             }
             Command::Post(_) => panic!("expected Load"),
+            Command::Balance(_) => panic!("expected Load"),
         }
     }
 }
