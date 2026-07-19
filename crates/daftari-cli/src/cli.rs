@@ -33,6 +33,8 @@ pub enum Command {
     Post(crate::commands::PostArgs),
     /// Report one account's balance as of `--as-of`.
     Balance(crate::commands::BalanceArgs),
+    /// Run a DSL query as of `--as-of`.
+    Report(crate::commands::ReportArgs),
 }
 
 /// Arguments for the `load` command.
@@ -135,6 +137,7 @@ mod tests {
             }
             Command::Post(_) => panic!("expected Load"),
             Command::Balance(_) => panic!("expected Load"),
+            Command::Report(_) => panic!("expected Load"),
         }
     }
 }

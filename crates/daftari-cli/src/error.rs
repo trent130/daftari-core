@@ -56,6 +56,12 @@ pub enum CliError {
     /// only an empty string is invalid).
     #[error(transparent)]
     IdempotencyKey(#[from] daftari_store::IdempotencyError),
+    /// A `--currency` code was not a valid currency.
+    #[error(transparent)]
+    Currency(#[from] daftari_core::CurrencyError),
+    /// A `--query` string failed to lex, parse, or evaluate.
+    #[error("query error: {0}")]
+    Query(String),
 }
 
 impl CliError {
