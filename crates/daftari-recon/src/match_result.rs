@@ -1,3 +1,5 @@
+use serde::Serialize;
+
 use daftari_core::{Date, Money};
 
 use crate::line::StatementLineId;
@@ -5,7 +7,7 @@ use crate::line::StatementLineId;
 /// A minimal, owned reference to a matched posting: just enough to describe
 /// what was matched without borrowing from the ledger, so a [`Match`] can
 /// outlive the `Ledger` it was built from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct PostingRef {
     /// The log sequence number of the entry the posting belongs to.
     pub seq: u64,
@@ -16,7 +18,7 @@ pub struct PostingRef {
 }
 
 /// How a [`Match`] was established.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MatchKind {
     /// Amount, date, and reference all agreed exactly.
     Exact,
@@ -27,7 +29,7 @@ pub enum MatchKind {
 }
 
 /// One statement line matched to one or more ledger postings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Match {
     /// The matched statement line's id.
     pub statement_line: StatementLineId,

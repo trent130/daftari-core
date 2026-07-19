@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+use serde::Serialize;
+
 use crate::engine::MatchCandidate;
 use crate::line::{StatementLine, StatementLineId};
 use crate::match_result::{Match, PostingRef};
@@ -8,7 +10,7 @@ use crate::run::{match_line, MatchConfig};
 /// The outcome of reconciling a full statement against a candidate posting
 /// set: every line successfully matched, every statement line that wasn't,
 /// and every candidate posting that wasn't claimed by any match.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReconResult {
     /// Every successful match, in the order lines were processed (see
     /// [`reconcile`] for the processing order).
