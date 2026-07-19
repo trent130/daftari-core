@@ -14,12 +14,45 @@ pub use commands::{
 pub use error::CliError;
 
 use clap::Parser;
+use daftari_core::Date;
 
-/// Parses arguments from the process environment and runs the requested
-/// command. This is the binary's actual entry point; kept in the library so
-/// it — and every command's logic — can be exercised by tests without
-/// spawning a subprocess.
+/// Parses arguments from the process environment, dispatches to the
+/// requested command, prints its result as JSON on success, and exits
+/// non-zero with the error message on stderr on failure. This is the
+/// binary's actual entry point; kept in the library (rather than directly
+/// in `main.rs`) so it — and every command's logic — can be exercised by
+/// tests without spawning a subprocess.
 pub fn run() {
     let cli = Cli::parse();
-    println!("{cli:?}");
+    if let Err(err) = dispatch(cli) {
+        eprintln!("error: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn dispatch(cli: Cli) -> Result<(), CliError> {
+    match cli.command {
+        Command::Load(args) => print_json(&load(&args, cli.seed)?),
+        Command::Post(args) => print_json(&post(&args)?),
+        Command::Balance(args) => print_json(&balance(&args, require_as_of(&cli.as_of)?)?),
+        Command::Report(args) => print_json(&report(&args, require_as_of(&cli.as_of)?)?),
+        Command::Close(args) => print_json(&close(&args)?),
+        Command::Reconcile(args) => print_json(&reconcile(&args)?),
+    }
+    Ok(())
+}
+
+/// Parses `--as-of` as a [`Date`], or fails with [`CliError::MissingAsOf`] —
+/// there is no wall-clock fallback (see `Cli::as_of`'s own documentation for
+/// why that's the point).
+fn require_as_of(as_of: &Option<String>) -> Result<Date, CliError> {
+    let text = as_of.as_ref().ok_or(CliError::MissingAsOf)?;
+    Ok(Date::parse(text)?)
+}
+
+fn print_json<T: serde::Serialize>(value: &T) {
+    match serde_json::to_string_pretty(value) {
+        Ok(json) => println!("{json}"),
+        Err(e) => eprintln!("error: failed to serialize result: {e}"),
+    }
 }
