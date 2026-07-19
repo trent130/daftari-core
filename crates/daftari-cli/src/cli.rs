@@ -37,6 +37,8 @@ pub enum Command {
     Report(crate::commands::ReportArgs),
     /// Close a fiscal period: post its closing entry and lock it.
     Close(crate::commands::CloseArgs),
+    /// Reconcile a statement against one account's postings.
+    Reconcile(crate::commands::ReconcileArgs),
 }
 
 /// Arguments for the `load` command.
@@ -141,6 +143,7 @@ mod tests {
             Command::Balance(_) => panic!("expected Load"),
             Command::Report(_) => panic!("expected Load"),
             Command::Close(_) => panic!("expected Load"),
+            Command::Reconcile(_) => panic!("expected Load"),
         }
     }
 }

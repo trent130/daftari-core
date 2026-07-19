@@ -8,8 +8,8 @@ mod state;
 
 pub use cli::{Cli, Command, LoadArgs};
 pub use commands::{
-    balance, close, load, post, report, BalanceArgs, BalanceSummary, CloseArgs, CloseSummary,
-    LoadSummary, PostArgs, PostSummary, ReportArgs,
+    balance, close, load, post, reconcile, report, BalanceArgs, BalanceSummary, CloseArgs,
+    CloseSummary, LoadSummary, PostArgs, PostSummary, ReconcileArgs, ReportArgs,
 };
 pub use error::CliError;
 
