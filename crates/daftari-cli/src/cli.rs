@@ -35,6 +35,8 @@ pub enum Command {
     Balance(crate::commands::BalanceArgs),
     /// Run a DSL query as of `--as-of`.
     Report(crate::commands::ReportArgs),
+    /// Close a fiscal period: post its closing entry and lock it.
+    Close(crate::commands::CloseArgs),
 }
 
 /// Arguments for the `load` command.
@@ -138,6 +140,7 @@ mod tests {
             Command::Post(_) => panic!("expected Load"),
             Command::Balance(_) => panic!("expected Load"),
             Command::Report(_) => panic!("expected Load"),
+            Command::Close(_) => panic!("expected Load"),
         }
     }
 }

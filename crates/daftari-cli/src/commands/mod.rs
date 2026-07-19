@@ -3,11 +3,13 @@
 //! tests without spawning a subprocess.
 
 pub mod balance;
+pub mod close;
 pub mod load;
 pub mod post;
 pub mod report;
 
 pub use balance::{balance, BalanceArgs, BalanceSummary};
+pub use close::{close, CloseArgs, CloseSummary};
 pub use load::{load, LoadSummary};
 pub use post::{post, PostArgs, PostSummary};
 pub use report::{report, ReportArgs};
