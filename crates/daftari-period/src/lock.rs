@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
 use crate::period::PeriodId;
 
 /// Tracks which periods are locked against further postings.
@@ -7,7 +9,7 @@ use crate::period::PeriodId;
 /// Locking is a pure set-membership operation, independent of the calendar
 /// that defines the periods themselves: a registry can be queried or updated
 /// without needing the periods' dates at hand.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct LockRegistry {
     locked: BTreeSet<PeriodId>,
 }
