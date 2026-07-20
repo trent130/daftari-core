@@ -1,6 +1,6 @@
 //! Cross-check: a ledger whose raw balances sum to zero in each currency
 //! (guaranteed by double-entry) should value to *approximately* zero in a
-//! single reporting currency — approximately, because per-leg rounding
+//! single reporting currency - approximately, because per-leg rounding
 //! (Phase 12's own S12.4 design choice) means the valued total can drift by a
 //! small, bounded amount rather than landing on exactly zero.
 
@@ -52,7 +52,7 @@ fn a_valued_ledger_nets_to_zero_within_a_per_account_rounding_tolerance() {
     table.insert(usd(), kes(), Rate::new(129, 7).unwrap());
 
     // Value every account's raw balance independently and sum the valued
-    // totals — this is the scenario where per-leg rounding error can
+    // totals - this is the scenario where per-leg rounding error can
     // accumulate, one rounding per account.
     let mut grand_total = Money::zero(kes());
     let mut accounts_with_balance = 0i128;

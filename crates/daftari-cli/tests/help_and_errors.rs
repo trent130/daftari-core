@@ -1,5 +1,5 @@
 //! Help text and user-facing error messages are part of the CLI's contract
-//! with whoever runs it — this pins that a missing required flag or a bad
+//! with whoever runs it - this pins that a missing required flag or a bad
 //! reference produces a clear, actionable message on stderr with a non-zero
 //! exit code, never a panic or a raw debug dump.
 

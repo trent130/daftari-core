@@ -1,5 +1,5 @@
 //! With a fixed seed and a fixed `--as-of`, running the same commands twice
-//! against the same inputs produces byte-identical output — the whole point
+//! against the same inputs produces byte-identical output - the whole point
 //! of confining real time to `main`'s optional `--as-of` fallback (never
 //! exercised here, since every date is supplied explicitly) and never
 //! reading it anywhere in the library crates underneath.

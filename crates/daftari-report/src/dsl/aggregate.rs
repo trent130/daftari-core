@@ -4,9 +4,9 @@ use daftari_store::Clock;
 use crate::dsl::aggregate_error::AggregateError;
 use crate::dsl::context::ReportContext;
 
-/// Sums the **raw** balances (unsigned by account type — see
+/// Sums the **raw** balances (unsigned by account type - see
 /// [`ReportContext::raw_balance`]) of every account in `accounts`, all of
-/// which must share one currency — mixed currencies are
+/// which must share one currency - mixed currencies are
 /// [`AggregateError::MixedCurrency`] rather than silently combined; a query
 /// spanning several currencies must `group by` currency first (or by
 /// anything else that happens to separate the currencies) so each group is
@@ -36,7 +36,7 @@ pub fn sum_balances<C: Clock>(
     Ok(total)
 }
 
-/// Counts the accounts in `accounts` — the evaluation behind `count(...)`.
+/// Counts the accounts in `accounts` - the evaluation behind `count(...)`.
 /// An empty set counts to zero; there is no error path, since counting
 /// never needs to resolve a balance or a currency.
 pub fn count_accounts(accounts: &[AccountId]) -> usize {
@@ -44,7 +44,7 @@ pub fn count_accounts(accounts: &[AccountId]) -> usize {
 }
 
 /// Sums the **normal-signed** balances (see [`ReportContext::balance`]) of
-/// every account in `accounts` — the evaluation behind `net(...)`. Same
+/// every account in `accounts` - the evaluation behind `net(...)`. Same
 /// mixed-currency guard and empty-set-is-zero behavior as
 /// [`sum_balances`]; the only difference is which balance each account
 /// contributes.
@@ -52,7 +52,7 @@ pub fn count_accounts(accounts: &[AccountId]) -> usize {
 /// This is where `sum` and `net` genuinely diverge: for an ordinary
 /// (non-contra) account the two agree, since normal-signed balance and raw
 /// balance are the same number. For a **contra** account they differ by
-/// construction — a contra-asset sitting net-credit reads negative under
+/// construction - a contra-asset sitting net-credit reads negative under
 /// `sum` (raw, unsigned by type) but positive under `net` (normal-signed,
 /// honoring the account's own normal side). Use `net` whenever contra
 /// accounts might be in the aggregated set and the correct signed total

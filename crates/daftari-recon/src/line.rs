@@ -25,7 +25,7 @@ impl StatementLineId {
 /// One line from an external bank or provider statement, before any sign or
 /// currency normalisation against the ledger.
 ///
-/// `amount` carries the bank's own sign convention as reported — this type
+/// `amount` carries the bank's own sign convention as reported - this type
 /// does not interpret it; see the recon crate's normalisation step for
 /// translating a bank's credit/debit convention into the ledger's own debit
 /// and credit directions. `raw` preserves the original line text (or

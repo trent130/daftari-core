@@ -77,7 +77,7 @@ impl EventLog {
 
     /// Restores a log from [`EventLog::save`] output. Errors with
     /// [`LogError::Malformed`] when the JSON does not parse or the sequence
-    /// numbers are not exactly `0, 1, 2, …` in order — a gap or reordering means
+    /// numbers are not exactly `0, 1, 2, …` in order - a gap or reordering means
     /// the file was tampered with or truncated.
     pub fn load(json: &str) -> Result<Self, LogError> {
         let events: Vec<Sequenced> =

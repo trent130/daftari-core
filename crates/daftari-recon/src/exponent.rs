@@ -6,7 +6,7 @@ use daftari_core::{Currency, Money};
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ExponentError {
     /// The amount's currency code does not match the target currency at all
-    /// — this is a genuine currency mismatch, not a minor-unit scaling
+    /// - this is a genuine currency mismatch, not a minor-unit scaling
     /// question, and is never silently coerced.
     #[error("currency mismatch: statement amount is in {found}, expected {expected}")]
     CurrencyMismatch {
@@ -31,13 +31,13 @@ pub enum ExponentError {
 
 /// Rescales `amount`'s minor units to `target_currency`'s exponent, when the
 /// two share the same currency code but were recorded with different numbers
-/// of decimal places — a defensive normalisation for statement sources that
+/// of decimal places - a defensive normalisation for statement sources that
 /// use a different minor-unit convention than the ledger's chart.
 ///
 /// Same currency code, same exponent: returned unchanged (as `target_currency`
 /// itself, in case the two `Currency` values differ only in identity, not in
 /// meaning). A different currency code entirely is
-/// [`ExponentError::CurrencyMismatch`] — this function never reinterprets one
+/// [`ExponentError::CurrencyMismatch`] - this function never reinterprets one
 /// currency as another. When the target has *more* decimal places than the
 /// source, scaling is exact (multiplying by a power of ten always divides
 /// evenly). When the target has *fewer*, scaling only succeeds if the extra

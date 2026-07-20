@@ -45,12 +45,12 @@ pub enum UnaryOp {
 /// A parsed DSL expression.
 ///
 /// `Range` represents the bracketed list following `in` (`in [a, b, ...]`),
-/// whatever its arity — a two-element `in [low, high]` and a many-element
+/// whatever its arity - a two-element `in [low, high]` and a many-element
 /// `in [a, b, c]` share this same node. The two-element case is evaluated as
 /// an inclusive range and any other arity as set membership; the parser does
 /// not disambiguate that itself, since it depends on the evaluated type of
 /// the elements, not their syntax. Inclusivity for the range case is a fixed
-/// grammar convention — there is no exclusive-range syntax — matching the
+/// grammar convention - there is no exclusive-range syntax - matching the
 /// inclusive-both-ends convention used everywhere else in this codebase
 /// (dates, periods, balance windows), so it needs no field of its own to
 /// record something the grammar never varies.

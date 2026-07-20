@@ -35,7 +35,7 @@ pub enum GuardedPostError {
 
 /// Checks every leg of `draft` against `calendar` and `locks`, rejecting the
 /// whole draft if **any** leg's own effective value date falls in a locked
-/// period — not just the entry's own date (see [`GuardError::PeriodLocked`]).
+/// period - not just the entry's own date (see [`GuardError::PeriodLocked`]).
 /// A date outside the calendar entirely is not locked by definition and
 /// passes the guard; the calendar is not required to cover every date.
 pub fn check_lock(
@@ -57,8 +57,8 @@ pub fn check_lock(
 }
 
 /// Posts `draft` to `ledger`, first rejecting it if any leg's value date falls
-/// in a period `locks` marks as locked. On rejection — by either the lock
-/// guard or the ledger's own validation — nothing is appended and no id is
+/// in a period `locks` marks as locked. On rejection - by either the lock
+/// guard or the ledger's own validation - nothing is appended and no id is
 /// consumed, matching `Ledger::post`'s own all-or-nothing behavior.
 pub fn post_guarded<C: Clock>(
     calendar: &FiscalCalendar,

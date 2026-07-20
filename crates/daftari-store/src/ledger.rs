@@ -75,7 +75,7 @@ impl Draft {
     }
 
     /// Returns the effective value date of every leg added so far, resolving
-    /// each leg's own override against the draft's entry-level date — the same
+    /// each leg's own override against the draft's entry-level date - the same
     /// resolution `post` applies at commit time. Read-only inspection meant for
     /// pre-post validation (for example, checking postings against locked
     /// fiscal periods) without needing to post first.
@@ -91,7 +91,7 @@ impl Draft {
 /// deterministic sources of time and identity.
 ///
 /// All posting goes through [`Ledger::post`], which validates the entry against
-/// the chart *before* touching the log — a rejected entry leaves no trace.
+/// the chart *before* touching the log - a rejected entry leaves no trace.
 pub struct Ledger<C: Clock> {
     chart: ChartOfAccounts,
     log: EventLog,
@@ -130,7 +130,7 @@ impl<C: Clock> Ledger<C> {
     /// already be seeded past the log's highest assigned id, and the idempotency
     /// index is rebuilt by scanning every event exactly once. Applying the same
     /// log twice (or opening the same log independently) produces the same
-    /// index — replay never double-applies a key.
+    /// index - replay never double-applies a key.
     pub fn from_log(chart: ChartOfAccounts, clock: C, ids: IdGenerator, log: EventLog) -> Self {
         let mut idempotency_index = BTreeMap::new();
         for sequenced in log.iter() {
@@ -182,7 +182,7 @@ impl<C: Clock> Ledger<C> {
 
     /// Validates `draft` and, on success, assigns the next [`EntryId`], appends an
     /// [`Event::EntryPosted`], and returns the assigned id. On any validation
-    /// error — including an unknown account or a currency-policy violation — the
+    /// error - including an unknown account or a currency-policy violation - the
     /// log and the id sequence are untouched.
     pub fn post(&mut self, draft: Draft) -> Result<EntryId, LedgerError> {
         self.commit(draft, None)
@@ -193,7 +193,7 @@ impl<C: Clock> Ledger<C> {
     ///
     /// **Identity contract:** deduplication keys on the string alone, never on
     /// the draft's contents. A second call with a seen key returns the original
-    /// [`EntryId`] even if the draft this time differs — the key is a promise
+    /// [`EntryId`] even if the draft this time differs - the key is a promise
     /// "this logical attempt happened once," and payload drift on a retry is
     /// treated as the same attempt, not validated against the original.
     /// Callers that need drift detection must compare payloads themselves before
@@ -328,13 +328,13 @@ impl<C: Clock> Ledger<C> {
     }
 
     /// Replays every event from `source` whose original sequence number is
-    /// `>= restored_at_seq()` — the tail of history not reflected in this
-    /// ledger's restored balances — appending each into this ledger's own log.
+    /// `>= restored_at_seq()` - the tail of history not reflected in this
+    /// ledger's restored balances - appending each into this ledger's own log.
     ///
     /// The snapshot's `at_seq` always lands on an entry boundary, since every
     /// event is exactly one journal entry: there is no such thing as "halfway
     /// through" an entry in the log. Calling this method more than once with
-    /// overlapping or identical sources is safe — it resumes from the highest
+    /// overlapping or identical sources is safe - it resumes from the highest
     /// original sequence number already applied rather than re-applying events,
     /// so the tail is never double-counted.
     ///

@@ -9,4 +9,4 @@ core paths, and stable output ordering everywhere.
 
 ## Workspace
 
-- `daftari-core` — money, currencies, FX, accounts, journal entries, balances
+- `daftari-core` - money, currencies, FX, accounts, journal entries, balances

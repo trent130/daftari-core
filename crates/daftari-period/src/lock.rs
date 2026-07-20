@@ -15,7 +15,7 @@ pub struct LockRegistry {
 }
 
 impl LockRegistry {
-    /// Returns an empty registry — every period unlocked.
+    /// Returns an empty registry - every period unlocked.
     pub fn new() -> Self {
         Self::default()
     }

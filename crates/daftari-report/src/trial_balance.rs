@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use daftari_core::{AccountId, Date, Money};
 
 /// One line of a [`TrialBalance`]: an account with its balance placed in
-/// whichever column (debit or credit) its **raw** balance sign puts it in —
+/// whichever column (debit or credit) its **raw** balance sign puts it in -
 /// see [`crate::build_trial_balance`] for why that placement rule, not the
 /// account's type or normal side, is what a trial balance actually shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,13 +24,13 @@ pub struct TrialBalanceRow {
 
 /// A trial balance as of a specific date: every account in the chart, with
 /// its balance placed in the debit or credit column, and the two column
-/// totals — which agree exactly for a well-formed ledger (see
+/// totals - which agree exactly for a well-formed ledger (see
 /// `assert_trial_balance_nets_to_zero`-style tests).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialBalance {
     /// The date this trial balance is as of.
     pub as_of: Date,
-    /// Every row, ordered by ascending account code — deterministic and
+    /// Every row, ordered by ascending account code - deterministic and
     /// independent of the chart's own internal id ordering.
     pub rows: Vec<TrialBalanceRow>,
     /// Sum of every row's debit column.

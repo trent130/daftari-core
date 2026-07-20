@@ -16,7 +16,7 @@ pub enum ContextError {
 
 /// The frame a DSL query evaluates against: a ledger and a reference date.
 ///
-/// The reference date (`as_of`) is the report's own fixed "now" — it is what
+/// The reference date (`as_of`) is the report's own fixed "now" - it is what
 /// a bare `date` field resolves to during predicate evaluation, and what
 /// balance queries are computed as of. It does not change per account or per
 /// posting; every row of a report evaluated through one `ReportContext` sees
@@ -72,7 +72,7 @@ impl<'a, C: Clock> ReportContext<'a, C> {
 
     /// Returns `account`'s **raw** balance (Σ debits − Σ credits, unsigned by
     /// account type) as of now, typed to a single currency the same way
-    /// [`ReportContext::balance`] resolves one — a fixed-currency account
+    /// [`ReportContext::balance`] resolves one - a fixed-currency account
     /// denominates its zero even unposted; a multi-currency account resolves
     /// the single currency it has actually posted in, or errors if it has
     /// posted in several or none at all.
@@ -81,7 +81,7 @@ impl<'a, C: Clock> ReportContext<'a, C> {
     /// accounts: raw is unsigned by type (a contra-asset with net credits
     /// reads negative), while `balance` applies the account's normal side
     /// (the same contra account reads positive there). `sum` uses this raw
-    /// form; `net` uses the normal-signed form — see Phase 18's aggregation
+    /// form; `net` uses the normal-signed form - see Phase 18's aggregation
     /// docs for why that distinction matters.
     pub fn raw_balance(&self, account: AccountId) -> Result<Money, ContextError> {
         let chart_account = self

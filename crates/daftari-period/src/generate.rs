@@ -50,7 +50,7 @@ pub fn monthly_periods(year: i16, first_id: u64) -> Vec<Period> {
 }
 
 /// Generates twelve monthly periods for a fiscal year that begins on
-/// `(start_month, start_year)` and runs twelve consecutive months forward —
+/// `(start_month, start_year)` and runs twelve consecutive months forward -
 /// spanning into `start_year + 1` whenever `start_month != 1`. Ids are assigned
 /// `first_id ..= first_id + 11` in fiscal-month order (the starting month
 /// first), and labels read `"<Month> <calendar year>"` using each month's own

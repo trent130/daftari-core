@@ -33,7 +33,7 @@ pub enum MatchKind {
 pub struct Match {
     /// The matched statement line's id.
     pub statement_line: StatementLineId,
-    /// The posting(s) matched to it — more than one only for
+    /// The posting(s) matched to it - more than one only for
     /// [`MatchKind::Grouped`].
     pub postings: Vec<PostingRef>,
     /// How the match was established.

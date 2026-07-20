@@ -22,7 +22,7 @@ pub enum SnapshotError {
 /// A point-in-time capture of derived ledger state: every account's normal
 /// balance and the idempotency index, both as of a specific log position.
 ///
-/// A snapshot is never a source of truth by itself — it is always paired with
+/// A snapshot is never a source of truth by itself - it is always paired with
 /// the tail of the log after `at_seq` to reconstruct the live ledger. Its sole
 /// purpose is to skip re-folding the entire history from the beginning.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +46,7 @@ pub struct Snapshot {
     /// The pairs are still produced in deterministic currency-code order.
     pub balances: BTreeMap<AccountId, Vec<(Currency, i128)>>,
     /// The idempotency index at `at_seq`, as `(key, id)` pairs for the same
-    /// reason — `IdempotencyKey` is a compound type and cannot serve as a JSON
+    /// reason - `IdempotencyKey` is a compound type and cannot serve as a JSON
     /// object key.
     pub idempotency_index: Vec<(IdempotencyKey, EntryId)>,
 }
@@ -55,7 +55,7 @@ pub struct Snapshot {
 /// `target`, from a set of candidates. Picking the highest such snapshot
 /// minimises the tail that must be replayed to reach `target`. Returns `None`
 /// when every candidate's `at_seq` exceeds `target` (or `candidates` is
-/// empty) — there is nothing usable to restore from.
+/// empty) - there is nothing usable to restore from.
 pub fn best_snapshot_for(candidates: &[Snapshot], target: u64) -> Option<&Snapshot> {
     candidates
         .iter()
@@ -76,13 +76,13 @@ impl Snapshot {
 
     /// Rebuilds a [`Ledger`] positioned entirely from this snapshot: the log is
     /// empty, but balances and the idempotency index are as they were at
-    /// `at_seq`. This is a standalone reconstruction with **no tail** — callers
+    /// `at_seq`. This is a standalone reconstruction with **no tail** - callers
     /// that also have events after `at_seq` should use snapshot-plus-tail
     /// replay instead (see `Ledger::replay_tail`).
     ///
     /// Balances rebuilt this way are not re-derived from postings; they are the
     /// snapshot's own recorded numbers. `chart`, `clock`, and `ids` must be
-    /// supplied fresh, matching the ledger the snapshot was taken from — `ids`
+    /// supplied fresh, matching the ledger the snapshot was taken from - `ids`
     /// in particular should already be seeded past every id the snapshot's
     /// idempotency index references.
     pub fn restore_into<C: Clock>(
@@ -98,8 +98,8 @@ impl Snapshot {
 }
 
 impl<C: Clock> Ledger<C> {
-    /// Captures the current state — every account's normal balance and the
-    /// idempotency index — as a [`Snapshot`] positioned at the log's head
+    /// Captures the current state - every account's normal balance and the
+    /// idempotency index - as a [`Snapshot`] positioned at the log's head
     /// sequence. Taking a snapshot of an empty ledger yields `at_seq: 0` with
     /// empty balances, matching the convention that a fresh log's "head" is
     /// position zero before anything has been appended.
@@ -298,7 +298,7 @@ mod tests {
         );
         let till = full.chart().get_by_code("1010").unwrap().id();
         let revenue = full.chart().get_by_code("4000").unwrap().id();
-        // Two entries before the snapshot, three after — each on its own date.
+        // Two entries before the snapshot, three after - each on its own date.
         for (day, amount) in [(1, 100), (2, 200), (10, 300), (11, 400), (12, 500)] {
             let draft = full
                 .draft(Date::new(2024, 6, day).unwrap(), "fee")

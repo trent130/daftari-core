@@ -29,7 +29,7 @@ pub struct ReconResult {
 /// in `lines`, and candidate selection within a line is already
 /// order-independent via `pick_best`'s seq-based tie-break. This is what
 /// makes the result depend only on the statement and ledger data, not on
-/// how a caller happened to hand them in — shuffling `lines` (or the order
+/// how a caller happened to hand them in - shuffling `lines` (or the order
 /// `candidates` were built in) produces an identical `ReconResult`.
 ///
 /// ```

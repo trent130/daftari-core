@@ -17,7 +17,7 @@ pub enum DatedRateError {
 ///
 /// Selection is **exact-date only**: there is no "most recent prior date"
 /// fallback. A date with no table recorded errors rather than silently
-/// reusing a stale rate — callers that want prior-date fallback behavior
+/// reusing a stale rate - callers that want prior-date fallback behavior
 /// should look up the nearest recorded date themselves and decide that
 /// explicitly, rather than have it happen implicitly here.
 #[derive(Debug, Default)]

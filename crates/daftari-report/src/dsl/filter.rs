@@ -8,7 +8,7 @@ use crate::dsl::eval_error::EvalError;
 use crate::dsl::value::Value;
 
 /// Evaluates `predicate` once per account in `ctx`'s chart, keeping only
-/// those for which it evaluates to `Value::Bool(true)` — in ascending
+/// those for which it evaluates to `Value::Bool(true)` - in ascending
 /// account id order, matching `ReportContext::accounts`. A predicate that
 /// evaluates to anything other than a boolean for some account is
 /// [`EvalError::NotBoolean`], propagated immediately rather than skipping

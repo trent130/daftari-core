@@ -127,7 +127,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `not`: a prefix operator binding tighter than `and`/`or` but looser
-    /// than comparison — `not a == b` parses as `not (a == b)`, since `not`
+    /// than comparison - `not a == b` parses as `not (a == b)`, since `not`
     /// recurses into `parse_not` (picking up a possible chain of `not not
     /// x`) which bottoms out at `parse_comparison`, consuming the whole
     /// comparison before `not` wraps it.
@@ -144,7 +144,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`, `in`.
-    /// Non-chaining — at most one comparison operator per level, since
+    /// Non-chaining - at most one comparison operator per level, since
     /// `a == b == c` has no well-defined meaning in this grammar.
     fn parse_comparison(&mut self) -> Result<Expr, ParseError> {
         let lhs = self.parse_primary()?;
@@ -177,7 +177,7 @@ impl<'a> Parser<'a> {
 
     /// Parses the bracketed list following `in`: `[expr (, expr)*]`, with at
     /// least one element required. Element order and count are recorded
-    /// exactly as written — whether a two-element list means an inclusive
+    /// exactly as written - whether a two-element list means an inclusive
     /// range or a general list is an evaluation-time decision (see
     /// [`Expr::Range`]); the parser never reorders or validates bounds, so a
     /// "reversed" two-element range (`[high, low]`) parses successfully and
@@ -252,7 +252,7 @@ impl<'a> Parser<'a> {
     /// name and confirmed the next token is `(`. Supports zero or more
     /// comma-separated arguments (`sum(balance)` is one-arg; `balance()` and
     /// `net()` are typically zero-arg aggregate calls, though the grammar
-    /// itself does not special-case which names take how many arguments —
+    /// itself does not special-case which names take how many arguments -
     /// that validation belongs to evaluation).
     fn parse_call(&mut self, name: String) -> Result<Expr, ParseError> {
         self.advance(); // '('
@@ -268,7 +268,7 @@ impl<'a> Parser<'a> {
         Ok(Expr::Call { name, args })
     }
 
-    /// Parses a dotted field path outside of expression context — used for
+    /// Parses a dotted field path outside of expression context - used for
     /// `group by <field>`, which names a field directly rather than
     /// embedding it in a larger expression.
     fn parse_field_path(&mut self) -> Result<Vec<String>, ParseError> {
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn an_unknown_looking_field_name_still_parses_structurally() {
-        // The parser has no concept of which field names are valid — that is
+        // The parser has no concept of which field names are valid - that is
         // deferred entirely to evaluation. Any dotted identifier chain
         // parses, however meaningless the names.
         assert_eq!(

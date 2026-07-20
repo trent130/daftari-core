@@ -37,7 +37,7 @@ impl<C: Clock> Ledger<C> {
     ///
     /// When this ledger was seeded from a snapshot (see [`crate::Snapshot`]),
     /// the fold starts from the snapshot's restored balance for `account`
-    /// instead of zero — the log then holds only the tail of events after the
+    /// instead of zero - the log then holds only the tail of events after the
     /// snapshot, and the result is identical to folding the full history.
     pub fn raw_balances(&self, account: AccountId) -> BTreeMap<Currency, i128> {
         let mut totals: BTreeMap<Currency, i128> = self
@@ -67,7 +67,7 @@ impl<C: Clock> Ledger<C> {
     /// balance is zero of that currency, even with no postings). A multi-currency
     /// account resolves to the single currency its postings use, errors with
     /// [`BalanceError::MultiCurrency`] when postings span several, and with
-    /// [`BalanceError::NoCurrency`] when it has no postings at all — a bare zero
+    /// [`BalanceError::NoCurrency`] when it has no postings at all - a bare zero
     /// has no meaningful denomination.
     pub fn balance(&self, account: AccountId) -> Result<Money, BalanceError> {
         let fixed = self
@@ -111,8 +111,8 @@ impl<C: Clock> Ledger<C> {
     ///
     /// The rollup sums raw balances and applies the root's sign once at the end.
     /// This is what makes contra children net correctly: equipment 10,000 debit
-    /// with accumulated depreciation 3,000 credit rolls up to 7,000 — net book
-    /// value — rather than 13,000, which is what summing each account's own
+    /// with accumulated depreciation 3,000 credit rolls up to 7,000 - net book
+    /// value - rather than 13,000, which is what summing each account's own
     /// normal balance would produce.
     pub fn subtree_balances(
         &self,
@@ -170,7 +170,7 @@ impl<C: Clock> Ledger<C> {
     }
 
     /// Returns true when Σ raw balances over all accounts is zero in every
-    /// currency — the fundamental double-entry identity.
+    /// currency - the fundamental double-entry identity.
     pub fn is_zero_sum(&self) -> bool {
         self.zero_sum_residuals().is_empty()
     }

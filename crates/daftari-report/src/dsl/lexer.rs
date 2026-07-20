@@ -110,14 +110,14 @@ impl<'a> Lexer<'a> {
         // A date literal is recognised only by its exact shape: a 4-digit
         // run immediately followed by '-', a digit run, '-', and a digit
         // run. Anything else with digits and no such follow-up is a plain
-        // integer — a lone digit run is never ambiguous with a date, since a
+        // integer - a lone digit run is never ambiguous with a date, since a
         // date always has two internal hyphens.
         if first_run_len == 4 && self.peek() == Some('-') {
             return self.lex_date(start);
         }
         let text = &self.source[start..self.pos];
         // Leading zeros are accepted and simply don't affect the parsed
-        // value ("007" lexes the same as "7") — there is no octal-literal
+        // value ("007" lexes the same as "7") - there is no octal-literal
         // ambiguity in this grammar, so there is nothing to warn about.
         let value: i128 = text.parse().expect("digit-only text always parses as i128");
         Ok(Token::new(
@@ -151,7 +151,7 @@ impl<'a> Lexer<'a> {
     /// checked before falling back to a one-character token, so `<=` never
     /// lexes as `<` followed by an unrecognised `=`. Returns `None` (leaving
     /// the position unchanged) for a character that starts no valid
-    /// operator — a lone `=` or `!` not followed by `=`, for instance —
+    /// operator - a lone `=` or `!` not followed by `=`, for instance -
     /// rather than panicking or guessing.
     fn try_lex_operator(&mut self, start: usize) -> Option<Token> {
         let two_char = self.source[self.pos..].chars().take(2).collect::<String>();
@@ -207,7 +207,7 @@ impl<'a> Lexer<'a> {
                         Some(other) => {
                             // An unrecognised escape keeps the backslash and
                             // the following character literally, rather than
-                            // erroring — the grammar only defines two
+                            // erroring - the grammar only defines two
                             // escapes, and treating anything else literally
                             // is simpler than growing an escape table for
                             // characters this DSL has no use for yet.

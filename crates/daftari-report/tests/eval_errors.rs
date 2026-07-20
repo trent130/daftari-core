@@ -1,5 +1,5 @@
 //! Exercises every `EvalError` variant through a real `eval` call, not a
-//! hand-constructed error value — each variant must actually be reachable
+//! hand-constructed error value - each variant must actually be reachable
 //! from evaluating a plausible expression.
 
 use daftari_core::{AccountId, ChartOfAccounts, Date, Timestamp};

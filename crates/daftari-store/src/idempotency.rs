@@ -14,7 +14,7 @@ pub enum IdempotencyError {
     /// The key string was empty. An empty key carries no information to
     /// deduplicate against and almost always indicates a caller bug (an unset
     /// variable, a missing field), so it is rejected rather than silently
-    /// treated as a valid — if unusual — key.
+    /// treated as a valid - if unusual - key.
     #[error("idempotency key must not be empty")]
     EmptyKey,
 }

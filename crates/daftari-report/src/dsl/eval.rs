@@ -25,7 +25,7 @@ use crate::dsl::value::Value;
 /// let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), daftari_core::Currency::new("KES", 2).unwrap());
 ///
 /// // Null semantics: this top-level account has no parent, so
-/// // account.parent is Null, and comparing it to anything — even itself —
+/// // account.parent is Null, and comparing it to anything - even itself -
 /// // is always false, never an error.
 /// let parent_eq_parent = Expr::Binary {
 ///     op: BinaryOp::Eq,
@@ -123,14 +123,14 @@ fn as_bool(value: Value) -> Result<bool, EvalError> {
 
 /// Compares `lhs` and `rhs` under `op`. Same-type comparisons are defined
 /// for every `Value` variant; anything cross-type (including, for now,
-/// anything involving `Null`) is [`EvalError::TypeMismatch`] — `Null`'s
+/// anything involving `Null`) is [`EvalError::TypeMismatch`] - `Null`'s
 /// special comparison rule is carved out in a later subphase, not here.
 fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalError> {
     use std::cmp::Ordering;
 
     // Null's comparison rule, stated once and applied uniformly: a
     // comparison where either side is Null always yields false, for every
-    // comparison operator including `==` and `!=` — `null == null` is
+    // comparison operator including `==` and `!=` - `null == null` is
     // false, not true. This is a deliberate three-valued-logic
     // simplification (SQL's NULL semantics are more elaborate; this DSL
     // picks the single simplest rule that keeps `where` predicates
@@ -166,7 +166,7 @@ fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalErr
 }
 
 /// Orders two same-type, non-`Bool`, non-`Null` values, or errors with
-/// [`EvalError::TypeMismatch`] — used both by same-type comparisons and by
+/// [`EvalError::TypeMismatch`] - used both by same-type comparisons and by
 /// range membership, so the two share one definition of "comparable."
 fn value_ordering(lhs: &Value, rhs: &Value) -> Result<std::cmp::Ordering, EvalError> {
     match (lhs, rhs) {
@@ -182,7 +182,7 @@ fn value_ordering(lhs: &Value, rhs: &Value) -> Result<std::cmp::Ordering, EvalEr
 }
 
 /// Evaluates `lhs in [bounds...]`. Exactly two bounds are treated as an
-/// **inclusive** range — `lo..=hi` after sorting the two evaluated bounds,
+/// **inclusive** range - `lo..=hi` after sorting the two evaluated bounds,
 /// so a range written backwards (`[high, low]`, which the parser accepts
 /// without judgment) still behaves as the range a reader would expect,
 /// rather than silently matching nothing. Any other bound count is set

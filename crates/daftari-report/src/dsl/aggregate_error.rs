@@ -27,7 +27,7 @@ pub enum AggregateError {
     #[error(transparent)]
     Context(#[from] ContextError),
     /// The query's aggregate call named a function this evaluator doesn't
-    /// know — only `sum`, `net`, `count`, and `balance` are recognised.
+    /// know - only `sum`, `net`, `count`, and `balance` are recognised.
     #[error("unknown aggregate function {0:?}")]
     UnknownAggregate(String),
 }

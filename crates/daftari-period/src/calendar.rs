@@ -26,8 +26,8 @@ pub enum CalendarError {
 
 /// An ordered, non-overlapping set of fiscal periods.
 ///
-/// Periods are kept sorted by start date. Gaps between periods are permitted —
-/// a calendar need not cover every date — but two periods may never share a
+/// Periods are kept sorted by start date. Gaps between periods are permitted -
+/// a calendar need not cover every date - but two periods may never share a
 /// date; that is checked at insertion, not resolved arbitrarily by whichever
 /// is inserted first.
 #[derive(Debug, Default)]
@@ -87,7 +87,7 @@ impl FiscalCalendar {
 
     /// Returns every period whose span intersects `from..=to` (inclusive at
     /// both ends), in start-date order. A period is included as soon as it
-    /// overlaps the range at all — a partial overlap at either edge still
+    /// overlaps the range at all - a partial overlap at either edge still
     /// counts.
     pub fn periods_in_range(&self, from: Date, to: Date) -> Vec<&Period> {
         self.periods
@@ -108,11 +108,11 @@ impl FiscalCalendar {
 
     /// Loads a calendar from a JSON array of periods, inserting each one in
     /// file order. An overlap or duplicate id anywhere in the fixture is
-    /// reported as [`CalendarError`], with no partial calendar left behind —
+    /// reported as [`CalendarError`], with no partial calendar left behind -
     /// callers see either a fully valid calendar or an error, never a
     /// half-loaded one.
     /// Returns the period containing the date `now` reports, using a
-    /// caller-supplied `now: Date` rather than reading any clock directly —
+    /// caller-supplied `now: Date` rather than reading any clock directly -
     /// the period crate has no dependency on `daftari-store`'s `Clock` trait,
     /// so callers resolve "today" themselves (e.g. from a store `Clock`) and
     /// pass the resulting date in. Deterministic for a fixed `now`.

@@ -121,7 +121,7 @@ impl<C: Clock> Ledger<C> {
     }
 
     /// Rolls the subtree under `root` (root included) into one per-currency
-    /// balance as of `date` (inclusive), signed by the root's normal side — the
+    /// balance as of `date` (inclusive), signed by the root's normal side - the
     /// as-of counterpart of `subtree_balances`, sharing its raw-sum-then-sign
     /// convention so contra children net correctly.
     pub fn subtree_balances_as_of(

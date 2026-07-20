@@ -3,7 +3,7 @@
 `daftari` is the command-line entry point tying every crate together:
 `daftari-core`, `daftari-store`, `daftari-period`, `daftari-report`, and
 `daftari-recon`. Each command prints its result as JSON on stdout and exits
-non-zero with a clear message on stderr on failure — never a panic or a raw
+non-zero with a clear message on stderr on failure - never a panic or a raw
 debug dump.
 
 ## Determinism: seed, as-of, and where real time lives
@@ -13,12 +13,12 @@ depends on when it happens to run:
 
 - `--seed` (default `1`) seeds the id generator and logical clock when
   `load` creates fresh ledger state. Every other command **resumes** from
-  persisted state instead — its next id and timestamp are derived from the
+  persisted state instead - its next id and timestamp are derived from the
   state itself (the highest entry id and latest timestamp already on the
   log), so `--seed` has no effect on them.
 - `--as-of` (`YYYY-MM-DD`) is required by every date-dependent command
   (`balance`, `report`; `close` uses period boundaries instead). **There is
-  no wall-clock fallback anywhere in this tool** — a command that needs a
+  no wall-clock fallback anywhere in this tool** - a command that needs a
   reference date and isn't given one fails immediately with a clear error
   rather than silently reading the system clock. This is what makes
   `crates/daftari-cli/tests/determinism.rs` able to assert byte-identical
@@ -31,7 +31,7 @@ depends on when it happens to run:
 resumes a `Ledger` from a chart fixture plus a persisted event log file
 (`--state`). `post` and `close` write the updated log back to that same
 path. `close` additionally reads and writes a small persisted lock registry
-(`--locks`) — created automatically, with every period unlocked, the first
+(`--locks`) - created automatically, with every period unlocked, the first
 time a path that doesn't exist yet is given.
 
 ## Commands
@@ -42,10 +42,10 @@ time a path that doesn't exist yet is given.
 | `post` | Post one entry (a JSON file) to existing state, with an optional `--key` for idempotent retries |
 | `balance` | One account's typed balance as of `--as-of` |
 | `report` | Run a DSL query (`crates/daftari-report`) against state as of `--as-of` |
-| `close` | Post a period's closing entry and lock it (idempotent — closing twice is a no-op) |
+| `close` | Post a period's closing entry and lock it (idempotent - closing twice is a no-op) |
 | `reconcile` | Match a bank statement fixture against one account's postings |
 
-Run `daftari <command> --help` for each command's exact flags — the help
+Run `daftari <command> --help` for each command's exact flags - the help
 text itself is the authoritative reference and is checked by
 `crates/daftari-cli/tests/help_and_errors.rs`, so it can't drift from what
 the flags actually do.

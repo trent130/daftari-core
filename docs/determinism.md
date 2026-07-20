@@ -8,7 +8,7 @@ bit for bit. Three rules make that hold.
 No library crate reads the system clock. Every timestamp comes through the
 `Clock` trait: `VirtualClock` ticks forward by one per observation from a seed,
 `FixedClock` freezes time entirely. A `Timestamp` is a monotonic sequence
-position, deliberately distinct from `Date` — the date says which business day a
+position, deliberately distinct from `Date` - the date says which business day a
 posting belongs to; the timestamp says in what order it was recorded. Replaying
 a log with the same clock seed reproduces every timestamp exactly.
 
@@ -57,7 +57,7 @@ the highest original sequence number already folded in.
 fresh sequence numbers in the restored log (starting from zero), not their
 original ones, and date-scoped temporal queries (`raw_balances_as_of`,
 `running_balance`, …) only see postings that are actually present as log
-events — which, after a restore, means only the tail. A restored ledger can
+events - which, after a restore, means only the tail. A restored ledger can
 correctly answer "what happened in the tail's date range" but cannot answer
 as-of questions for dates before the snapshot without the original full log.
 Systems that need arbitrary historical as-of queries after a restore should

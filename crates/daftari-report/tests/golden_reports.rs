@@ -1,5 +1,5 @@
 //! Standard reports built from the shared `fixtures/chart.json` and
-//! `fixtures/journal.json` must match committed golden JSON exactly — a
+//! `fixtures/journal.json` must match committed golden JSON exactly - a
 //! change to any report's shape, ordering, or arithmetic shows up as a diff
 //! here, not just as a passing-but-different unit test.
 

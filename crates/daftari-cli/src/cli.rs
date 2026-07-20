@@ -13,7 +13,7 @@ pub struct Cli {
 
     /// The reference date commands that need "as of" semantics (balance,
     /// report, close) evaluate against, as `YYYY-MM-DD`. There is no
-    /// wall-clock default — every date-dependent command requires this
+    /// wall-clock default - every date-dependent command requires this
     /// explicitly, which is what keeps a given invocation's output fully
     /// reproducible regardless of when it's actually run.
     #[arg(long, global = true)]
@@ -116,7 +116,7 @@ mod tests {
     fn load_requires_chart_journal_and_state() {
         let err = Cli::try_parse_from(["daftari", "load"]).unwrap_err();
         // clap reports missing required arguments as a parse error, not a
-        // panic — this is the arg-parsing contract this test pins.
+        // panic - this is the arg-parsing contract this test pins.
         assert!(err.to_string().contains("required"));
     }
 

@@ -65,8 +65,8 @@ Two properties worth stating explicitly because they are easy to assume wrongly:
 Accounts belong to one of the five fundamental categories (asset, liability,
 equity, revenue, expense). Each category has a *normal side*: assets and expenses
 normally carry debit balances; liabilities, equity, and revenue normally carry
-credit balances. A contra account (`is_contra`) offsets its own category —
-accumulated depreciation against assets, sales returns against revenue — and
+credit balances. A contra account (`is_contra`) offsets its own category -
+accumulated depreciation against assets, sales returns against revenue - and
 therefore reports the opposite normal side. All sign interpretation downstream
 (balance presentation, report signs) derives from `Account::normal_side`, so the
 convention is defined in exactly one place.
@@ -76,7 +76,7 @@ convention is defined in exactly one place.
 - account codes are unique; ids are unique;
 - a parent must already exist and must share the child's type, because rollups sum
   a subtree into its parent and that is only meaningful within one category;
-- the hierarchy is acyclic — insertion cannot create a cycle (a new account is
+- the hierarchy is acyclic - insertion cannot create a cycle (a new account is
   nobody's ancestor), so the check lives solely in `set_parent`, which walks from
   the proposed parent to the root;
 - traversals (`children_of`, `descendants_of`) sort siblings by code, so every
@@ -96,8 +96,8 @@ rather than trusting the file.
 A `JournalEntry` is the unit of recording: an identifier, an entry-level value
 date, a narration, and two or more postings. Each `Posting` names an account, a
 direction (debit or credit), a non-negative `Money` amount, and its own value
-date. Sign lives in the direction, never in the amount — "reduce cash" is a
-credit leg, not a negative debit — which keeps every downstream sum a plain
+date. Sign lives in the direction, never in the amount - "reduce cash" is a
+credit leg, not a negative debit - which keeps every downstream sum a plain
 addition.
 
 The double-entry invariant is enforced at construction, in one place
@@ -127,14 +127,14 @@ cheque whose debit leg clears after the entry date.
 Balances are never stored; they are folds over the event log. Three layers,
 each with one job:
 
-1. **Raw balance** — Σ debits − Σ credits in minor units, per account and
+1. **Raw balance** - Σ debits − Σ credits in minor units, per account and
    currency. No sign convention: debit-heavy is positive whatever the account's
    type. This is the layer arithmetic identities are stated in.
-2. **Normal balance** — the raw balance signed by the account's normal side
+2. **Normal balance** - the raw balance signed by the account's normal side
    (contra accounts included, via `Account::normal_side`): an account carrying
    value on its natural side reads positive. Assets with net debits and
    liabilities with net credits are both positive.
-3. **Typed balance** — `balance()` produces a `Money`. Fixed-currency accounts
+3. **Typed balance** - `balance()` produces a `Money`. Fixed-currency accounts
    denominate their zero even with no postings; multi-currency accounts resolve
    a single posted currency, and error on several (`MultiCurrency`) or none
    (`NoCurrency`) rather than invent a denomination.
@@ -146,14 +146,14 @@ accumulated depreciation 3,000 credit rolls up to 7,000 (net book value), where
 summing each account's own normal balance would give 13,000. A parent that is
 both posted directly and has children contributes its own postings exactly once.
 
-The whole-ledger identity — Σ raw balances over all accounts is zero in every
-currency — is checkable at any time via `is_zero_sum`; it holds by construction
+The whole-ledger identity - Σ raw balances over all accounts is zero in every
+currency - is checkable at any time via `is_zero_sum`; it holds by construction
 because every committed entry adds equal debits and credits per currency.
 
 ## Temporal balances
 
 **The boundary rule, stated once:** an as-of query at `date` counts postings
-with `value_date <= date` — the boundary day is *included*. Every temporal API
+with `value_date <= date` - the boundary day is *included*. Every temporal API
 derives from this single rule:
 
 - `raw_balances_as_of` / `normal_balances_as_of` / `subtree_balances_as_of` /
@@ -180,7 +180,7 @@ agree on every as-of balance.
 draft. The contract:
 
 - **Identity is the key alone.** A second post with a seen key returns the
-  original `EntryId` — no new event, no validation of the new draft — even if
+  original `EntryId` - no new event, no validation of the new draft - even if
   the draft this time differs from the first. The key means "this logical
   attempt happened once"; payload drift on a retry is not detected here. A
   caller that needs drift detection must compare payloads itself before
@@ -193,12 +193,12 @@ draft. The contract:
   the same string.
 - **Dedup is a silent success**, not an error: a repeated key returns `Ok` with
   the original id through the same path as a fresh post. `IdempotencyError`
-  exists only for a key that cannot identify anything — currently, an empty key
+  exists only for a key that cannot identify anything - currently, an empty key
   string.
 - **The index survives persistence.** The idempotency key rides on the
   `EntryPosted` event itself, so saving and loading the log carries it, and
   `Ledger::from_log` rebuilds the in-memory index by scanning the log once.
-  Replaying the same log any number of times produces the same index — a key
+  Replaying the same log any number of times produces the same index - a key
   is never double-applied.
 # Fiscal periods
 
@@ -206,12 +206,12 @@ draft. The contract:
 
 **Stated once:** a `Period`'s end date is inclusive. `start..=end` contains both
 endpoints. This matches the convention used throughout `daftari-store` for
-as-of balances and date ranges — a date that "belongs to" a period is never
+as-of balances and date ranges - a date that "belongs to" a period is never
 ambiguous at the edges, and the same mental model (`<=` on both sides) applies
 everywhere in the codebase.
 
 `FiscalCalendar` holds an ordered, non-overlapping set of periods. Two periods
-sharing even one boundary day are rejected as an overlap at insertion time —
+sharing even one boundary day are rejected as an overlap at insertion time -
 there is no arbitrary "first inserted wins" resolution. Gaps between periods
 are permitted; a calendar need not cover every date. `is_contiguous` checks
 the stronger property that consecutive periods have no gap either, which every
@@ -226,7 +226,7 @@ construction.
 - `fiscal_year_periods(start_year, start_month, first_id)` produces twelve
   periods starting at any calendar month, wrapping into `start_year + 1`
   whenever `start_month != 1`. Each period's label uses its own calendar year,
-  not the fiscal year — a March-ending fiscal year that started in April 2024
+  not the fiscal year - a March-ending fiscal year that started in April 2024
   labels its last period "March 2025".
 
 ## Lookup
@@ -255,14 +255,14 @@ call either fully succeeds or returns an error.
 Locking is a pure set of locked period ids (`LockRegistry`), independent of
 the calendar that defines period spans. `check_lock` (and its convenience
 wrapper `post_guarded`) rejects a draft if **any** posting's own effective
-value date — not just the entry's date — falls in a locked period; a leg
+value date - not just the entry's date - falls in a locked period; a leg
 back-dated into a closed period cannot slip through under an open entry date.
 A date outside the calendar entirely is never locked, since the calendar is
 not required to cover every date.
 
 `closing_entry_for(period, calendar, ledger)` computes (without posting) the
 entry that zeroes every revenue and expense account's **movement within that
-period** — not its lifetime balance — routing the net to the calendar's
+period** - not its lifetime balance - routing the net to the calendar's
 configured retained-earnings account (`FiscalCalendar::set_retained_earnings`;
 closing without one configured fails with `ClosingError::MissingRetainedEarnings`
 before touching the ledger). Each currency a revenue or expense account moved
@@ -275,11 +275,11 @@ See the runnable example on `close_period`'s own doc comment
 --workspace`) for a complete worked closing.
 
 `close_period` combines computing and posting the closing entry with locking
-the period, in that fixed order — the closing entry is posted *before* the
+the period, in that fixed order - the closing entry is posted *before* the
 lock takes effect, so it is never rejected by the very lock it causes.
 Closing is **idempotent by lock state**: calling `close_period` again on an
 already-locked period returns `Ok(None)` immediately without touching the
-ledger — no second closing entry, no second rollup — rather than relying on
+ledger - no second closing entry, no second rollup - rather than relying on
 the zeroed-movement arithmetic to make a redundant close a harmless no-op
 (which would otherwise risk surfacing as an unrelated `TooFewPostings` error
 once every account's movement is already zero). Closing one period never
@@ -290,9 +290,9 @@ close only touches movement within its own period's date window.
 
 `valuation(balances, reporting_currency, rate_table, mode)` converts a set of
 per-currency balances into a single `Money` in one reporting currency. Each
-currency is converted independently through `RateTable::convert` — a balance
+currency is converted independently through `RateTable::convert` - a balance
 already in the reporting currency passes through via the identity rate with
-no table entry required — and the converted legs are summed in currency-code
+no table entry required - and the converted legs are summed in currency-code
 order. A currency with no rate path to the reporting currency fails the whole
 valuation rather than being silently skipped; an incomplete valuation would
 understate the total with no signal that anything was missing. See the
@@ -301,13 +301,13 @@ runnable example on `valuation`'s own doc comment
 
 **Rounding happens once per leg, not once after summing.** Two one-third
 conversions each rounded up individually can sum to a different total than
-rounding a combined two-thirds once — this is documented and tested
+rounding a combined two-thirds once - this is documented and tested
 explicitly (`rounding_happens_per_leg_not_after_summing`), since it is a real
 behavioral choice with a real numeric consequence, not an implementation
 accident.
 
 `DatedRateTable` records a `RateTable` per date for valuing as of a specific
-day. Selection is exact-date only — there is no "most recent prior date"
+day. Selection is exact-date only - there is no "most recent prior date"
 fallback; a date with no table recorded errors rather than silently reusing a
 stale rate. Callers who want fallback behavior look up the nearest recorded
 date themselves and decide that explicitly.
@@ -317,13 +317,13 @@ same reporting currency; mismatched currencies error rather than producing a
 meaningless number. The same subtraction has two different accounting
 meanings depending on what's being compared, so two named wrappers exist:
 `unrealised_fx_gain_loss` (re-valuing the same still-open position at two
-dates — a paper number that can reverse) and `realised_fx_gain_loss`
-(comparing a booked valuation against what actually settled — permanent,
+dates - a paper number that can reverse) and `realised_fx_gain_loss`
+(comparing a booked valuation against what actually settled - permanent,
 locked in at settlement). The separate names make the accounting intent
 explicit at the call site even though the arithmetic underneath is identical.
 
-`ValuationSnapshot::build` captures a full valuation pass — every leg's
-converted amount plus the total — as one stable, serializable record, so a
+`ValuationSnapshot::build` captures a full valuation pass - every leg's
+converted amount plus the total - as one stable, serializable record, so a
 report can reuse a valuation instead of re-querying rates. Like
 `daftari_store::Snapshot`, it stores currency-keyed data as `(Currency,
 Money)` pairs rather than a `BTreeMap<Currency, Money>`, since `Currency` is
@@ -332,7 +332,7 @@ a compound type and cannot serve as a JSON object key.
 **Zero-sum is approximate after valuation, not exact.** A ledger's raw
 balances sum to exactly zero per currency by the double-entry invariant, but
 valuing each account into a single reporting currency introduces one rounding
-step per account per currency — so the valued grand total can drift from zero
+step per account per currency - so the valued grand total can drift from zero
 by a small, bounded amount. The bound is loose but provable: every rounding
 mode's error is strictly less than one minor unit per conversion, so the
 total error is strictly less than the number of nonzero account balances
@@ -342,7 +342,7 @@ exact equality.
 ## Reconciliation: statement model
 
 `StatementLine` carries a bank or provider statement line exactly as
-reported — `amount` keeps the source's own sign convention untouched, and
+reported - `amount` keeps the source's own sign convention untouched, and
 `raw` preserves the original line text for audit, separate from `reference`
 (the field actually used for matching). `Statement` groups lines for one
 ledger account and currency, preserving source order rather than re-sorting:
@@ -351,7 +351,7 @@ date order the way ledger postings do.
 
 **Sign normalisation, stated once:** `normalize_sign` maps a statement's
 signed amount onto the ledger's direction/magnitude convention using a single
-rule — a positive statement amount (an external "credit") is a posting on the
+rule - a positive statement amount (an external "credit") is a posting on the
 reconciled account's own *normal* side; a negative one (a "debit") is a
 posting on the *opposite* side. This is why a bank credit becomes a ledger
 debit for an asset (normal side debit) but would become a ledger credit for a
@@ -363,7 +363,7 @@ flipped. See the runnable example on `normalize_sign`'s own doc comment.
 `normalize_exponent` handles the separate concern of a source using a
 different number of decimal places than the ledger's chart for the same
 currency code: exact when scaling to more decimal places (always possible),
-and only when scaling to fewer if the dropped digits were already zero —
+and only when scaling to fewer if the dropped digits were already zero -
 otherwise it errors rather than silently truncating real precision. A
 different currency code entirely is always a hard mismatch, never coerced.
 
@@ -373,7 +373,7 @@ postings for one account; the latter sums a statement's lines against a
 signed ledger total (using the same normal-side convention as
 `normalize_sign`) to produce a discrepancy figure before any line-level
 matching happens. `Statement::from_json` deduplicates by line id
-automatically, keeping each id's first occurrence and preserving order —
+automatically, keeping each id's first occurrence and preserving order -
 exposed separately as `Statement::deduplicated` for statements built by hand.
 
 `RcnError` unifies the crate's per-stage errors (`LoadError`,
@@ -391,15 +391,15 @@ minor-unit tolerance, same currency, date and narration not considered),
 and `group_candidates` (a many-to-one subset of postings summing exactly to
 one statement line, searched in bounded group sizes for a deterministic,
 smallest-and-earliest result). Each filter is independently testable and
-composable; `match_line` combines them into one per-line attempt — exact,
-then tolerance, then grouped, all restricted to the date window first — and
+composable; `match_line` combines them into one per-line attempt - exact,
+then tolerance, then grouped, all restricted to the date window first - and
 `reconcile` runs that over a whole statement.
 
 **Selection is deterministic in two independent ways.** `pick_best` chooses
 among several single-posting candidates by lowest sequence number, so the
 result never depends on what order a filter happened to enumerate matches in.
 `reconcile` itself processes statement lines in ascending `StatementLineId`
-order, not the order given by the caller — so shuffling the input statement
+order, not the order given by the caller - so shuffling the input statement
 lines (or the order a ledger's postings were originally recorded in) produces
 a byte-for-byte identical `ReconResult`. See the runnable example on
 `reconcile`'s own doc comment for a complete worked reconciliation, and
@@ -408,11 +408,11 @@ a byte-for-byte identical `ReconResult`. See the runnable example on
 **Consumption is tracked across the whole run, not just within one line's
 search.** `match_line` takes a shared `used: &mut BTreeSet<u64>` of already-
 claimed posting sequence numbers; once a posting is claimed by one match, no
-later statement line in the same run can claim it again — a second line
+later statement line in the same run can claim it again - a second line
 asking for an already-consumed amount is reported as unmatched rather than
 double-counting the same posting.
 
 `ReconResult` reports all three outcomes: `matched` (in line-processing
 order), `unmatched_statement` (statement lines nothing matched), and
-`unmatched_ledger` (postings no match claimed, sorted by sequence number) —
+`unmatched_ledger` (postings no match claimed, sorted by sequence number) -
 so a caller sees the full picture, not just the successes.

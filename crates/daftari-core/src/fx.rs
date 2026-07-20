@@ -121,7 +121,7 @@ impl RateTable {
     ///
     /// A direct (or inverse-derived) pair rate is always preferred; the pivot path is
     /// a fallback only. The pivot path composes the two leg rates exactly and rounds
-    /// once at the end, so it does not accumulate per-leg rounding error — but the
+    /// once at the end, so it does not accumulate per-leg rounding error - but the
     /// composed rate is still a different rate than a direct quote would be, so
     /// pivoted results are not guaranteed to match direct ones. Errors with
     /// [`FxError::MissingRate`] naming the missing leg when the pivot route is

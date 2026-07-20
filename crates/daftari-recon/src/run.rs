@@ -21,7 +21,7 @@ pub struct MatchConfig {
 
 /// Attempts to match `line` against `candidates`, skipping any candidate
 /// whose `seq` is already in `used`. Tries, in order: an exact match, then a
-/// tolerance match, then a many-to-one group — all restricted to candidates
+/// tolerance match, then a many-to-one group - all restricted to candidates
 /// within `config.window_days` of `line`'s date first. On success, the
 /// consumed candidates' sequence numbers are inserted into `used` so a later
 /// call with the same `used` set never reuses them.

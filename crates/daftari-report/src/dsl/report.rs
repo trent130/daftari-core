@@ -25,8 +25,8 @@ pub struct ReportRow {
 
 /// The result of running a full report [`Query`]: zero or more rows, one per
 /// group (or exactly one, ungrouped). An empty account set after filtering
-/// produces an explicit empty `Report` when grouped — there is nothing to
-/// group, so there are no rows — never an error; an *ungrouped* empty set
+/// produces an explicit empty `Report` when grouped - there is nothing to
+/// group, so there are no rows - never an error; an *ungrouped* empty set
 /// still produces one row, whose aggregate is the identity value (zero, or
 /// a count of zero) for that aggregate kind.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -36,7 +36,7 @@ pub struct Report {
 }
 
 /// Runs `query` against `ctx`: filters accounts by the predicate (or keeps
-/// every account if there is none), then aggregates — either as one
+/// every account if there is none), then aggregates - either as one
 /// ungrouped total or as one row per group.
 ///
 /// ```
@@ -115,8 +115,8 @@ fn apply_aggregate<C: Clock>(
     match name {
         "sum" => Ok(Value::Money(sum_balances(ctx, accounts)?)),
         "net" => Ok(Value::Money(net_balances(ctx, accounts)?)),
-        // `balance()` reads as "the account's (ending) balance" — the
-        // normal-signed figure a balance sheet would show — so it shares
+        // `balance()` reads as "the account's (ending) balance" - the
+        // normal-signed figure a balance sheet would show - so it shares
         // net's normal-signed semantics rather than sum's raw one.
         "balance" => Ok(Value::Money(net_balances(ctx, accounts)?)),
         "count" => Ok(Value::Int(count_accounts(accounts) as i128)),

@@ -31,7 +31,7 @@ pub enum ClosePeriodError {
 }
 
 /// Builds (but does not post) the closing entry for `period`: every revenue and
-/// expense account's movement *within that period* — not its lifetime balance —
+/// expense account's movement *within that period* - not its lifetime balance -
 /// is zeroed out, and the net is routed to the calendar's configured
 /// retained-earnings account.
 ///
@@ -41,7 +41,7 @@ pub enum ClosePeriodError {
 /// (heavy refunds, say), it gets a credit instead. Each zeroed account pairs
 /// with a matching leg to retained earnings in the same currency, so the
 /// entry balances per currency by construction. Accounts with zero movement in
-/// the period are skipped entirely — no zero-amount legs.
+/// the period are skipped entirely - no zero-amount legs.
 ///
 /// The returned [`Draft`] is dated on the period's end date and is not yet
 /// posted; callers post it themselves (optionally through
@@ -92,14 +92,14 @@ pub fn closing_entry_for<C: Clock>(
 }
 
 /// Closes `period`: computes and posts its closing entry, then locks the
-/// period so no further postings — including another closing entry — can
+/// period so no further postings - including another closing entry - can
 /// land inside it. The closing entry itself is posted *before* the lock takes
 /// effect, so it is not rejected by the very lock it causes; there is no
 /// circular dependency between posting and locking here, only a fixed order.
 ///
 /// **Idempotent by lock state, not by recomputing and comparing.** If
 /// `period.id()` is already locked in `locks`, this returns `Ok(None)`
-/// immediately without touching the ledger at all — no second closing entry,
+/// immediately without touching the ledger at all - no second closing entry,
 /// no second rollup, retained earnings unchanged. This is stronger than
 /// relying on the zeroed-movement math to make a second attempt a no-op: it
 /// also avoids posting an entry with too few legs (every account already at
@@ -107,8 +107,8 @@ pub fn closing_entry_for<C: Clock>(
 /// `EntryError::TooFewPostings`.
 ///
 /// On success while the period was still open, the period is locked in
-/// `locks` and `Ok(Some(id))` is returned. On failure — whether computing or
-/// posting the entry — the period is left unlocked and (if posting failed)
+/// `locks` and `Ok(Some(id))` is returned. On failure - whether computing or
+/// posting the entry - the period is left unlocked and (if posting failed)
 /// the log is untouched, matching `Ledger::post`'s own all-or-nothing
 /// guarantee.
 ///

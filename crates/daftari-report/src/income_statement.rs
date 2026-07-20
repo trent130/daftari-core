@@ -55,7 +55,7 @@ pub enum IncomeStatementError {
     Balance(#[from] BalanceError),
 }
 
-/// Builds an [`IncomeStatement`] over the **inclusive** range `from..=to` —
+/// Builds an [`IncomeStatement`] over the **inclusive** range `from..=to` -
 /// the same both-ends-inclusive convention `Ledger::balance_between` itself
 /// uses, so a transaction dated exactly on `from` or exactly on `to` is
 /// counted, not excluded by an off-by-one at either edge. Every revenue and

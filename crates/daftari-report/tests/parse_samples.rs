@@ -1,5 +1,5 @@
 //! Every sample query in `fixtures/queries/` parses to a pinned, hand-built
-//! golden AST — a change in parsing behavior that alters the tree shape for
+//! golden AST - a change in parsing behavior that alters the tree shape for
 //! a real-looking query is caught here, not just in unit tests of individual
 //! grammar productions.
 

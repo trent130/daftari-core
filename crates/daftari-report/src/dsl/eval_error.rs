@@ -31,7 +31,7 @@ pub enum EvalError {
     /// itself, so this never fires through that path.
     #[error("account {0:?} referenced in evaluation does not exist")]
     DanglingAccountReference(AccountId),
-    /// A balance lookup needed for aggregation failed — introduced once
+    /// A balance lookup needed for aggregation failed - introduced once
     /// aggregation started calling [`crate::dsl::ReportContext::balance`]
     /// and [`crate::dsl::ReportContext::raw_balance`] (Phase 18); unused
     /// before then.

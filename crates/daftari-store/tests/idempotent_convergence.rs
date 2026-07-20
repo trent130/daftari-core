@@ -1,7 +1,7 @@
 //! Property-style check: posting the same set of (key, draft) submissions in any
 //! order converges to the same final log and balances, as long as every key is
 //! eventually submitted at least once. This is the concurrency-free analogue of
-//! "retries and reorderings can't corrupt state" — there is no real concurrency
+//! "retries and reorderings can't corrupt state" - there is no real concurrency
 //! here (the store is single-threaded), but submission order is exactly what an
 //! unreliable network would scramble.
 

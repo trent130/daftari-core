@@ -9,7 +9,7 @@ use crate::valuation::{valuation, ValuationError};
 /// One line of a [`BalanceSheetSection`]: a root account's subtree, rolled
 /// up and valued into the reporting currency. `account` is `None` only for
 /// the synthetic net-income line [`build_balance_sheet_with_net_income`]
-/// adds to equity — every other line corresponds to a real chart account.
+/// adds to equity - every other line corresponds to a real chart account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceSheetLine {
     /// The root account this line rolls up, or `None` for a synthetic line.
@@ -59,7 +59,7 @@ pub enum BalanceSheetError {
 
 /// Builds a [`BalanceSheet`] as of `as_of`: for each of assets, liabilities,
 /// and equity, every **root** account of that type (no parent) is rolled up
-/// over its whole subtree via `Ledger::subtree_balances_as_of` — which
+/// over its whole subtree via `Ledger::subtree_balances_as_of` - which
 /// already nets contra children into their parent's total, so a
 /// contra-asset (like accumulated depreciation under an equipment root)
 /// reduces that root's line automatically, with no special-casing here.
@@ -144,14 +144,14 @@ fn build_section<C: Clock>(
 
 /// Builds a balance sheet the same way [`build_balance_sheet`] does, then
 /// folds in a **synthetic** equity line for net income earned over
-/// `period_start..=as_of` (via [`crate::build_income_statement`]) — as if a
+/// `period_start..=as_of` (via [`crate::build_income_statement`]) - as if a
 /// closing entry had already rolled that income into equity, without
 /// actually posting one to the ledger.
 ///
 /// This is what makes the fundamental accounting identity hold for a period
 /// that hasn't been formally closed yet: **assets = liabilities + equity**,
 /// where equity here includes the still-open period's net income. Without
-/// this synthetic line, an open period's balance sheet would not balance —
+/// this synthetic line, an open period's balance sheet would not balance -
 /// the earned income sits in revenue and expense accounts, which this
 /// function's `build_balance_sheet` half does not roll into equity at all
 /// (revenue and expense have no equity-type root to roll under).

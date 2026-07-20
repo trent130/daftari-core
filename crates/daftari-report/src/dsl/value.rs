@@ -4,7 +4,7 @@ use daftari_core::{AccountId, Date, Money};
 
 /// A runtime value produced by evaluating a DSL expression.
 ///
-/// `Null` is a genuine value, not the absence of one — an unset optional
+/// `Null` is a genuine value, not the absence of one - an unset optional
 /// field (an account with no parent, or no fixed currency) evaluates to
 /// `Null` rather than making field access itself fail. See
 /// `docs/dsl.md` for how `Null` behaves in comparisons.

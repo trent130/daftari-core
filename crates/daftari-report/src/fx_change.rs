@@ -5,7 +5,7 @@ use daftari_core::{Money, MoneyError};
 /// same reporting currency.
 ///
 /// A positive result is a gain (the position is now worth more in reporting
-/// terms — the foreign currency appreciated, or a favorable position grew);
+/// terms - the foreign currency appreciated, or a favorable position grew);
 /// negative is a loss. Both `Money` values must share the same currency;
 /// otherwise this errors with [`MoneyError::CurrencyMismatch`], since
 /// subtracting valuations in different currencies would silently produce a
@@ -15,11 +15,11 @@ pub fn fx_gain_loss(prev_valuation: Money, curr_valuation: Money) -> Result<Mone
 }
 
 /// **Realised vs unrealised, in one place:** both kinds of FX gain/loss are the
-/// same subtraction — a later valuation minus an earlier one — but what they
+/// same subtraction - a later valuation minus an earlier one - but what they
 /// *mean* differs, and downstream reporting (P&L vs equity) treats them
 /// differently:
 ///
-/// - **Unrealised** gain/loss belongs to a position still open on the books —
+/// - **Unrealised** gain/loss belongs to a position still open on the books -
 ///   a foreign-currency balance that has not settled. It is a paper number:
 ///   it can reverse entirely if the rate moves back before settlement. Use
 ///   [`unrealised_fx_gain_loss`], re-valuing the same open balance at two
@@ -27,7 +27,7 @@ pub fn fx_gain_loss(prev_valuation: Money, curr_valuation: Money) -> Result<Mone
 /// - **Realised** gain/loss is locked in at settlement: the difference
 ///   between the rate a foreign-currency amount was originally booked at and
 ///   the rate it actually converted at when it left the books. It cannot
-///   reverse — the transaction is closed. Use [`realised_fx_gain_loss`],
+///   reverse - the transaction is closed. Use [`realised_fx_gain_loss`],
 ///   comparing the booked valuation against the settled valuation.
 ///
 /// Both functions delegate to the same underlying subtraction as

@@ -22,7 +22,7 @@ use crate::dsl::value::Value;
 ///
 /// `Null` values (an account with no parent, no fixed currency, …) render to
 /// the stable bucket `"(none)"` rather than being dropped or causing a
-/// panic — every account in `accounts` ends up in exactly one group.
+/// panic - every account in `accounts` ends up in exactly one group.
 pub fn group_accounts<C: Clock>(
     ctx: &ReportContext<C>,
     accounts: &[AccountId],
@@ -128,7 +128,7 @@ mod tests {
         sorted_roots.sort();
         assert_eq!(sorted_roots, ["1000", "1500", "2000", "3000", "4000"]);
 
-        // Every account is accounted for somewhere — none silently dropped.
+        // Every account is accounted for somewhere - none silently dropped.
         let total: usize = groups.values().map(|v| v.len()).sum();
         assert_eq!(total, all.len());
     }
@@ -174,7 +174,7 @@ mod tests {
 
         let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap(), kes());
         // Only the two fixed-currency accounts, so account.currency never
-        // resolves to Null here — each bucket is genuinely one currency.
+        // resolves to Null here - each bucket is genuinely one currency.
         let groups = group_accounts(
             &ctx,
             &[till, usd_account],

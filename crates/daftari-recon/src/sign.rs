@@ -16,14 +16,14 @@ pub struct NormalizedAmount {
 /// side.
 ///
 /// **The rule, stated once:** a positive statement amount (an external
-/// "credit" — money the source reports as added) is a posting on the
+/// "credit" - money the source reports as added) is a posting on the
 /// account's *normal* side, since that is what increases the account's own
 /// balance regardless of whether the account is an asset, liability, or
-/// anything else. A negative statement amount (an external "debit" —
+/// anything else. A negative statement amount (an external "debit" -
 /// money reported as removed) is a posting on the *opposite* of the normal
 /// side. This is why bank credit maps to a ledger debit for an asset (whose
 /// normal side is debit) but would map to a ledger credit for, say, a
-/// reconciled liability account (whose normal side is credit) — the mapping
+/// reconciled liability account (whose normal side is credit) - the mapping
 /// is always "increases the account" vs "decreases it," not a fixed
 /// debit/credit table. Contra accounts are handled automatically since their
 /// `normal_side()` is already flipped.

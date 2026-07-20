@@ -61,7 +61,7 @@ pub fn reconcile(args: &ReconcileArgs) -> Result<ReconResult, CliError> {
 }
 
 /// Returns the earliest and latest line dates in `statement`, widened by
-/// nothing extra — the caller's `--window-days` is applied per-line during
+/// nothing extra - the caller's `--window-days` is applied per-line during
 /// matching, not to this candidate-gathering window, so this only needs to
 /// cover the statement's own date span.
 fn statement_window(statement: &Statement) -> (Date, Date) {

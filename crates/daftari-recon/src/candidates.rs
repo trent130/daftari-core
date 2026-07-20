@@ -4,7 +4,7 @@ use daftari_store::{Clock, Ledger};
 /// Returns every posting against `account` with `from <= value_date <= to`
 /// (inclusive at both ends, the same convention used throughout
 /// `daftari-store`), in the same `(value_date, seq)` order as
-/// `Ledger::postings_for`. This is the candidate set a matcher draws from —
+/// `Ledger::postings_for`. This is the candidate set a matcher draws from -
 /// it does not itself decide which candidates match a statement line.
 pub fn candidate_postings<C: Clock>(
     ledger: &Ledger<C>,

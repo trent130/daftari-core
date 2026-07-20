@@ -16,7 +16,7 @@ pub enum LoadError {
 /// A full external statement for one ledger account: every line the source
 /// reported, in the order the source gave them.
 ///
-/// Order is preserved deliberately — some sources imply meaning by sequence
+/// Order is preserved deliberately - some sources imply meaning by sequence
 /// (running balance reconciliation, duplicate detection by position), so
 /// `Statement` does not re-sort lines the way `daftari-store` sorts postings.
 /// Callers that want date order can sort the borrowed slice themselves.
@@ -57,9 +57,9 @@ impl Statement {
     /// `currency`, and a `lines` array, each line an object with `id`,
     /// `date`, `amount` (minor units, in the statement's own currency and
     /// sign convention), `reference`, and `raw`. Lines load in file order,
-    /// matching `Statement`'s own order-preservation. A malformed fixture —
+    /// matching `Statement`'s own order-preservation. A malformed fixture -
     /// invalid JSON, a missing field, or a line whose amount isn't an
-    /// integer — is rejected as [`LoadError::Malformed`] with no partial
+    /// integer - is rejected as [`LoadError::Malformed`] with no partial
     /// statement returned.
     pub fn from_json(json: &str) -> Result<Self, LoadError> {
         let repr: StatementRepr =

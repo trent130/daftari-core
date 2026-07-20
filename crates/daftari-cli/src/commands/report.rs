@@ -25,7 +25,7 @@ pub struct ReportArgs {
 
 /// Runs the `report` command: resumes ledger state, parses and evaluates a
 /// DSL query against it as of `as_of`. `--currency` is always constructed
-/// with exponent 2 — a CLI-level simplification for common currencies;
+/// with exponent 2 - a CLI-level simplification for common currencies;
 /// reporting in a currency with a different number of decimal places isn't
 /// supported by this flag.
 pub fn report(args: &ReportArgs, as_of: Date) -> Result<Report, CliError> {

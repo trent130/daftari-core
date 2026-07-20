@@ -17,7 +17,7 @@ pub struct PostArgs {
     #[arg(long)]
     pub state: String,
     /// Path to a JSON file describing the entry to post (a value date, a
-    /// narration, and a list of postings — see [`PostedEntry`]).
+    /// narration, and a list of postings - see [`PostedEntry`]).
     #[arg(long)]
     pub entry: String,
     /// An optional idempotency key; posting the same key twice dedups to
@@ -27,7 +27,7 @@ pub struct PostArgs {
 }
 
 /// The wire shape a `post --entry <file>` JSON file must have: everything
-/// [`daftari_store::Draft`] needs, but with no id — `post` always assigns
+/// [`daftari_store::Draft`] needs, but with no id - `post` always assigns
 /// the id itself, continuing the ledger's existing sequence.
 #[derive(Debug, Deserialize)]
 pub struct PostedEntry {

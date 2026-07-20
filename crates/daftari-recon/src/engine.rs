@@ -5,7 +5,7 @@ use crate::line::StatementLine;
 
 /// A ledger posting prepared for matching: its amount already re-signed into
 /// the reconciled account's own statement-sign convention (see
-/// `normalize_sign`'s doc for the underlying rule — this is that same
+/// `normalize_sign`'s doc for the underlying rule - this is that same
 /// convention applied in the other direction, from ledger to statement), and
 /// its parent entry's narration carried alongside it for reference matching.
 /// Owned, so it outlives the `Ledger` borrow used to build it.
@@ -68,7 +68,7 @@ fn entry_narration<C: Clock>(ledger: &Ledger<C>, seq: u64) -> String {
 }
 
 /// Returns every candidate whose amount, date, and narration all agree
-/// exactly with `line` — amount compared as signed `Money` (so currency
+/// exactly with `line` - amount compared as signed `Money` (so currency
 /// mismatches never match), date by exact equality, and narration by exact
 /// string equality against `line.reference()`.
 pub fn exact_candidates<'a>(
@@ -86,7 +86,7 @@ pub fn exact_candidates<'a>(
 }
 
 /// Returns every candidate whose amount is within `tolerance` minor units of
-/// `line`'s amount, in the same currency — date and narration are not
+/// `line`'s amount, in the same currency - date and narration are not
 /// considered here (see `build_candidates`'s date-window filtering and
 /// `exact_candidates` for those). A currency mismatch never matches
 /// regardless of tolerance, since minor units are only comparable within one
@@ -106,7 +106,7 @@ pub fn tolerance_candidates<'a>(
 }
 
 /// Returns every candidate whose value date is within `window_days` days of
-/// `line`'s date in either direction — `line.date().days_between(&candidate)`
+/// `line`'s date in either direction - `line.date().days_between(&candidate)`
 /// has absolute value at most `window_days`. A window of `0` requires an
 /// exact date match; the boundary day itself (exactly `window_days` away) is
 /// included.
@@ -122,12 +122,12 @@ pub fn date_window_candidates<'a>(
 }
 
 /// Searches for a group of candidates whose signed amounts sum exactly to
-/// `line`'s amount — the "many-to-one" case where several postings together
+/// `line`'s amount - the "many-to-one" case where several postings together
 /// account for one statement line (e.g. several small deposits the bank
 /// batches into one settlement line, split the other way).
 ///
 /// Searches group sizes `2..=max_group_size` in increasing order, and within
-/// each size, combinations in ascending-seq order — so the result is
+/// each size, combinations in ascending-seq order - so the result is
 /// deterministic: the smallest, earliest-sequenced qualifying group is
 /// returned. `max_group_size` bounds the search deliberately (subset-sum is
 /// combinatorial); a real match spanning more postings than the cap won't be
@@ -192,10 +192,10 @@ fn find_combination_summing_to<'a>(
 }
 
 /// Deterministically picks one candidate from a set that all qualify for the
-/// same statement line (however they qualified — exact, tolerance, or as a
+/// same statement line (however they qualified - exact, tolerance, or as a
 /// same-sized alternative grouping): the one with the lowest sequence number.
 /// Because this compares `seq` rather than trusting caller-provided order,
-/// the result does not depend on what order `qualifying` was built in —
+/// the result does not depend on what order `qualifying` was built in -
 /// shuffling the input yields the same pick.
 pub fn pick_best<'a>(qualifying: &[&'a MatchCandidate]) -> Option<&'a MatchCandidate> {
     qualifying.iter().min_by_key(|c| c.seq).copied()
@@ -361,7 +361,7 @@ mod tests {
     fn a_partial_group_that_does_not_sum_exactly_is_no_match() {
         let (ledger, till) = ledger_with_two_entries();
         let candidates = build_candidates(&ledger, till, d(6, 1), d(6, 30), Direction::Debit);
-        // 300 + 200 = 500, not 499 or 501 — no subset sums to these.
+        // 300 + 200 = 500, not 499 or 501 - no subset sums to these.
         let stmt_line = line("TXN-1", d(6, 15), 499, "batch");
         assert!(group_candidates(&stmt_line, &candidates, 4).is_none());
     }

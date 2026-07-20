@@ -1,5 +1,5 @@
 //! Every sample query in `fixtures/queries/` must tokenise without error, and
-//! each one's token count is pinned as a golden value — a change in lexing
+//! each one's token count is pinned as a golden value - a change in lexing
 //! behavior that alters how many tokens a real-looking query produces should
 //! be caught here, not just in unit tests of individual token kinds.
 

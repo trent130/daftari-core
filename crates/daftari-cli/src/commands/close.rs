@@ -17,7 +17,7 @@ pub struct CloseArgs {
     /// Path to a fiscal calendar fixture.
     #[arg(long)]
     pub calendar: String,
-    /// Path to the persisted lock registry — created if it doesn't exist
+    /// Path to the persisted lock registry - created if it doesn't exist
     /// yet (every period starts unlocked).
     #[arg(long)]
     pub locks: String,
@@ -33,7 +33,7 @@ pub struct CloseArgs {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct CloseSummary {
     /// The closing entry's id, or `None` if the period was already closed
-    /// (a no-op — see `daftari_period::close_period`).
+    /// (a no-op - see `daftari_period::close_period`).
     pub entry_id: Option<u64>,
     /// Whether the period was already locked before this call.
     pub already_closed: bool,

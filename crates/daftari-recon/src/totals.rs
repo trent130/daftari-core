@@ -3,7 +3,7 @@ use daftari_core::{Currency, Direction, Money, MoneyError, Posting};
 use crate::line::StatementLine;
 
 /// A side-by-side comparison of a statement's reported total against the
-/// corresponding ledger movement over the same window — the "header" a
+/// corresponding ledger movement over the same window - the "header" a
 /// reconciliation report leads with, before any line-by-line matching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TotalsComparison {
@@ -11,7 +11,7 @@ pub struct TotalsComparison {
     /// convention.
     pub statement_total: Money,
     /// Sum of every candidate posting's amount, signed positive when the
-    /// posting is on `normal_side` and negative otherwise — the same
+    /// posting is on `normal_side` and negative otherwise - the same
     /// "increases vs decreases the account" convention `normalize_sign` uses,
     /// so this total is directly comparable to `statement_total`.
     pub ledger_total: Money,

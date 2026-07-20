@@ -12,7 +12,7 @@ use crate::valuation::{valuation, ValuationError};
 ///
 /// Stored as `(Currency, Money)` pairs rather than a `BTreeMap<Currency,
 /// Money>`: JSON object keys must be strings, and `Currency` is a compound
-/// type, so a map keyed by it cannot round-trip through `serde_json` — the
+/// type, so a map keyed by it cannot round-trip through `serde_json` - the
 /// same constraint `daftari_store::Snapshot` works around. The pairs are
 /// still produced in deterministic currency-code order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +32,7 @@ impl ValuationSnapshot {
     /// Builds a snapshot by valuing `balances` into `reporting_currency` with
     /// `rate_table`, recording each converted leg alongside the total.
     /// `as_of` is carried through unchanged for the caller's own record-keeping
-    /// — this function does not use it to select a rate table itself; pair it
+    /// - this function does not use it to select a rate table itself; pair it
     /// with `DatedRateTable::table_for` first if that's needed.
     pub fn build(
         balances: &BTreeMap<Currency, i128>,

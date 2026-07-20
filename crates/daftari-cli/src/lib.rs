@@ -20,7 +20,7 @@ use daftari_core::Date;
 /// requested command, prints its result as JSON on success, and exits
 /// non-zero with the error message on stderr on failure. This is the
 /// binary's actual entry point; kept in the library (rather than directly
-/// in `main.rs`) so it — and every command's logic — can be exercised by
+/// in `main.rs`) so it - and every command's logic - can be exercised by
 /// tests without spawning a subprocess.
 pub fn run() {
     let cli = Cli::parse();
@@ -42,7 +42,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Parses `--as-of` as a [`Date`], or fails with [`CliError::MissingAsOf`] —
+/// Parses `--as-of` as a [`Date`], or fails with [`CliError::MissingAsOf`] -
 /// there is no wall-clock fallback (see `Cli::as_of`'s own documentation for
 /// why that's the point).
 fn require_as_of(as_of: &Option<String>) -> Result<Date, CliError> {

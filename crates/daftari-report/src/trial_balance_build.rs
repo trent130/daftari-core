@@ -18,18 +18,18 @@ pub enum TrialBalanceError {
 
 /// Builds a [`TrialBalance`] as of `as_of`, valuing every account's raw
 /// balance into `reporting_currency` via `rate_table` (a same-currency
-/// account needs no table entry — see [`valuation`]'s own docs on the
+/// account needs no table entry - see [`valuation`]'s own docs on the
 /// identity rate).
 ///
 /// **Column placement, stated once:** a row's debit or credit column is
 /// decided by the sign of the account's own **raw** balance (Σ debits − Σ
 /// credits, unsigned by account type) *after* conversion to the reporting
-/// currency — never by the account's type or normal side. This is what
+/// currency - never by the account's type or normal side. This is what
 /// makes a contra account land in the column opposite its sibling accounts
 /// of the same type: an accumulated-depreciation account (type asset, but
 /// credit-heavy in raw terms) shows up in the *credit* column, exactly as a
 /// real trial balance presents it, without any special-casing for
-/// "contra-ness" in this function — the sign already carries that
+/// "contra-ness" in this function - the sign already carries that
 /// information.
 ///
 /// ```

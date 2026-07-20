@@ -20,9 +20,9 @@ pub enum ValuationError {
 /// with `mode`.
 ///
 /// Each currency's balance is converted independently via
-/// [`RateTable::convert`] — which resolves the identity rate for
+/// [`RateTable::convert`] - which resolves the identity rate for
 /// `reporting_currency` itself without needing a table entry, so a balance
-/// already in the reporting currency passes through unchanged — and the
+/// already in the reporting currency passes through unchanged - and the
 /// converted legs are summed in currency-code order (`balances` is a
 /// `BTreeMap`, so this is deterministic). A currency with no path to
 /// `reporting_currency` in `rate_table` fails the whole valuation with
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn present_rates_still_value_correctly_when_another_currency_is_missing() {
         // Confirms the error path doesn't accidentally corrupt or partially
-        // apply state to currencies that do have a rate — the function either
+        // apply state to currencies that do have a rate - the function either
         // fully succeeds or fully fails, and a failing call carries no partial
         // total for the caller to mistakenly use.
         let mut balances = BTreeMap::new();
