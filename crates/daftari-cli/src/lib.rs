@@ -8,8 +8,9 @@ mod state;
 
 pub use cli::{Cli, Command, LoadArgs};
 pub use commands::{
-    balance, close, load, post, reconcile, report, BalanceArgs, BalanceSummary, CloseArgs,
-    CloseSummary, LoadSummary, PostArgs, PostSummary, ReconcileArgs, ReportArgs,
+    backup, balance, close, load, migrate_json, post, reconcile, report, BackupArgs, BackupSummary,
+    BalanceArgs, BalanceSummary, CloseArgs, CloseSummary, LoadSummary, MigrateJsonArgs,
+    MigrateJsonSummary, PostArgs, PostSummary, ReconcileArgs, ReportArgs,
 };
 pub use error::CliError;
 
@@ -38,6 +39,8 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
         Command::Report(args) => print_json(&report(&args, require_as_of(&cli.as_of)?)?),
         Command::Close(args) => print_json(&close(&args)?),
         Command::Reconcile(args) => print_json(&reconcile(&args)?),
+        Command::Backup(args) => print_json(&backup(&args)?),
+        Command::MigrateJson(args) => print_json(&migrate_json(&args)?),
     }
     Ok(())
 }

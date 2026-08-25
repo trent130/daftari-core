@@ -7,6 +7,9 @@
 use std::io::Write;
 use std::process::Command;
 
+use daftari_persistence::LedgerRepository;
+use daftari_sqlite::SqliteRepository;
+
 fn temp_file(contents: &str) -> tempfile::NamedTempFile {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(contents.as_bytes()).unwrap();
@@ -43,7 +46,7 @@ fn sample_journal_json() -> &'static str {
 }
 
 #[test]
-fn loading_the_same_input_twice_produces_byte_identical_state() {
+fn loading_the_same_input_twice_produces_identical_logical_state() {
     let chart = temp_file(sample_chart_json());
     let journal = temp_file(sample_journal_json());
     let state_a = tempfile::NamedTempFile::new().unwrap();
@@ -64,9 +67,17 @@ fn loading_the_same_input_twice_produces_byte_identical_state() {
         assert!(output.status.success(), "{:?}", output);
     }
 
-    let a = std::fs::read_to_string(state_a.path()).unwrap();
-    let b = std::fs::read_to_string(state_b.path()).unwrap();
-    assert_eq!(a, b);
+    let a = SqliteRepository::open(state_a.path())
+        .unwrap()
+        .load()
+        .unwrap();
+    let b = SqliteRepository::open(state_b.path())
+        .unwrap()
+        .load()
+        .unwrap();
+    assert_eq!(a.revision, b.revision);
+    assert_eq!(a.event_log.save(), b.event_log.save());
+    assert_eq!(a.locks, b.locks);
 }
 
 #[test]

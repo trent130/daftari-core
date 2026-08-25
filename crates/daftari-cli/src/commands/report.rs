@@ -2,7 +2,7 @@ use daftari_core::{Currency, Date};
 use daftari_report::{parse_query, run_query, tokenize, Report, ReportContext};
 
 use crate::error::CliError;
-use crate::state::resume_ledger;
+use crate::state::resume_state;
 
 /// Arguments for the `report` command.
 #[derive(Debug, clap::Parser, PartialEq, Eq)]
@@ -29,9 +29,10 @@ pub struct ReportArgs {
 /// reporting in a currency with a different number of decimal places isn't
 /// supported by this flag.
 pub fn report(args: &ReportArgs, as_of: Date) -> Result<Report, CliError> {
-    let ledger = resume_ledger(&args.chart, &args.state)?;
+    let state = resume_state(&args.chart, &args.state)?;
+    let ledger = &state.ledger;
     let currency = Currency::new(&args.currency, 2)?;
-    let ctx = ReportContext::new(&ledger, as_of, currency);
+    let ctx = ReportContext::new(ledger, as_of, currency);
 
     let tokens = tokenize(&args.query).map_err(|e| CliError::Query(e.to_string()))?;
     let query = parse_query(&tokens).map_err(|e| CliError::Query(e.to_string()))?;

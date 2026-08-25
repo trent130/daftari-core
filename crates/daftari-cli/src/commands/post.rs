@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 use daftari_core::{AccountId, Date, Direction, Money};
+use daftari_period::{check_lock, FiscalCalendar};
 use daftari_store::IdempotencyKey;
 
 use crate::error::CliError;
-use crate::state::{resume_ledger, save_ledger};
+use crate::state::resume_state;
 
 /// Arguments for the `post` command.
 #[derive(Debug, clap::Parser, PartialEq, Eq)]
@@ -16,6 +17,9 @@ pub struct PostArgs {
     /// Path to the persisted ledger state to resume and update.
     #[arg(long)]
     pub state: String,
+    /// Path to the fiscal calendar used to enforce persisted period locks.
+    #[arg(long)]
+    pub calendar: String,
     /// Path to a JSON file describing the entry to post (a value date, a
     /// narration, and a list of postings - see [`PostedEntry`]).
     #[arg(long)]
@@ -58,14 +62,18 @@ pub struct PostSummary {
 /// Runs the `post` command: resumes ledger state, posts one entry described
 /// by a JSON file, and persists the updated state.
 pub fn post(args: &PostArgs) -> Result<PostSummary, CliError> {
-    let mut ledger = resume_ledger(&args.chart, &args.state)?;
+    let mut state = resume_state(&args.chart, &args.state)?;
+    let calendar_json =
+        std::fs::read_to_string(&args.calendar).map_err(|e| CliError::io(&args.calendar, e))?;
+    let calendar =
+        FiscalCalendar::from_json(&calendar_json).map_err(|e| CliError::Query(e.to_string()))?;
 
     let entry_json =
         std::fs::read_to_string(&args.entry).map_err(|e| CliError::io(&args.entry, e))?;
     let posted: PostedEntry =
         serde_json::from_str(&entry_json).map_err(|e| CliError::json(&args.entry, e))?;
 
-    let mut draft = ledger.draft(posted.value_date, posted.narration);
+    let mut draft = state.ledger.draft(posted.value_date, posted.narration);
     for posting in posted.postings {
         draft = match (posting.direction, posting.value_date) {
             (Direction::Debit, Some(date)) => draft.debit_on(posting.account, posting.amount, date),
@@ -80,14 +88,20 @@ pub fn post(args: &PostArgs) -> Result<PostSummary, CliError> {
     let (entry_id, deduplicated) = match &args.key {
         Some(key) => {
             let key = IdempotencyKey::new(key.clone())?;
-            let already = ledger.resolve_key(&key).is_some();
-            let id = ledger.post_with_key(draft, key)?;
+            let already = state.ledger.resolve_key(&key).is_some();
+            if !already {
+                check_lock(&calendar, &state.locks, &draft)?;
+            }
+            let id = state.ledger.post_with_key(draft, key)?;
             (id, already)
         }
-        None => (ledger.post(draft)?, false),
+        None => {
+            check_lock(&calendar, &state.locks, &draft)?;
+            (state.ledger.post(draft)?, false)
+        }
     };
 
-    save_ledger(&ledger, &args.state)?;
+    state.commit()?;
 
     Ok(PostSummary {
         entry_id: entry_id.0,
@@ -132,7 +146,17 @@ mod tests {
         }"#
     }
 
-    fn fresh_state() -> (tempfile::NamedTempFile, tempfile::NamedTempFile) {
+    fn sample_calendar_json() -> &'static str {
+        r#"[
+            {"id": 1, "start": "2024-06-01", "end": "2024-06-30", "label": "June 2024"}
+        ]"#
+    }
+
+    fn fresh_state() -> (
+        tempfile::NamedTempFile,
+        tempfile::NamedTempFile,
+        tempfile::NamedTempFile,
+    ) {
         let chart_file = temp_file(sample_chart_json());
         let journal_file = temp_file(empty_journal_json());
         let state_file = tempfile::NamedTempFile::new().unwrap();
@@ -142,16 +166,18 @@ mod tests {
             state: state_file.path().to_str().unwrap().to_string(),
         };
         load(&args, 1).unwrap();
-        (chart_file, state_file)
+        let calendar_file = temp_file(sample_calendar_json());
+        (chart_file, state_file, calendar_file)
     }
 
     #[test]
     fn posting_a_valid_entry_succeeds() {
-        let (chart_file, state_file) = fresh_state();
+        let (chart_file, state_file, calendar_file) = fresh_state();
         let entry_file = temp_file(sample_entry_json());
         let args = PostArgs {
             chart: chart_file.path().to_str().unwrap().to_string(),
             state: state_file.path().to_str().unwrap().to_string(),
+            calendar: calendar_file.path().to_str().unwrap().to_string(),
             entry: entry_file.path().to_str().unwrap().to_string(),
             key: None,
         };
@@ -162,11 +188,12 @@ mod tests {
 
     #[test]
     fn posting_with_a_duplicate_key_dedups() {
-        let (chart_file, state_file) = fresh_state();
+        let (chart_file, state_file, calendar_file) = fresh_state();
         let entry_file = temp_file(sample_entry_json());
         let args = PostArgs {
             chart: chart_file.path().to_str().unwrap().to_string(),
             state: state_file.path().to_str().unwrap().to_string(),
+            calendar: calendar_file.path().to_str().unwrap().to_string(),
             entry: entry_file.path().to_str().unwrap().to_string(),
             key: Some("req-1".to_string()),
         };
@@ -175,5 +202,27 @@ mod tests {
         let second = post(&args).unwrap();
         assert!(second.deduplicated);
         assert_eq!(first.entry_id, second.entry_id);
+    }
+
+    #[test]
+    fn posting_to_a_persisted_locked_period_is_rejected() {
+        let (chart_file, state_file, calendar_file) = fresh_state();
+        let mut state = crate::state::resume_state(
+            chart_file.path().to_str().unwrap(),
+            state_file.path().to_str().unwrap(),
+        )
+        .unwrap();
+        state.locks.lock(daftari_period::PeriodId(1));
+        state.commit().unwrap();
+
+        let entry_file = temp_file(sample_entry_json());
+        let args = PostArgs {
+            chart: chart_file.path().to_str().unwrap().to_string(),
+            state: state_file.path().to_str().unwrap().to_string(),
+            calendar: calendar_file.path().to_str().unwrap().to_string(),
+            entry: entry_file.path().to_str().unwrap().to_string(),
+            key: None,
+        };
+        assert!(matches!(post(&args), Err(CliError::Guard(_))));
     }
 }

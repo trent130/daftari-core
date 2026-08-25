@@ -17,6 +17,8 @@ path = "src/main.rs"
 daftari-core = { path = "../daftari-core" }
 daftari-store = { path = "../daftari-store" }
 daftari-period = { path = "../daftari-period" }
+daftari-persistence = { path = "../daftari-persistence" }
+daftari-sqlite = { path = "../daftari-sqlite" }
 daftari-report = { path = "../daftari-report" }
 daftari-recon = { path = "../daftari-recon" }
 clap = { version = "=4.4.18", features = ["derive"] }

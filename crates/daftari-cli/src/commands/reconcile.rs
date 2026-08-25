@@ -3,7 +3,7 @@ use daftari_recon::{
 };
 
 use crate::error::CliError;
-use crate::state::resume_ledger;
+use crate::state::resume_state;
 
 /// Arguments for the `reconcile` command.
 #[derive(Debug, clap::Parser, PartialEq, Eq)]
@@ -47,7 +47,8 @@ pub fn reconcile(args: &ReconcileArgs) -> Result<ReconResult, CliError> {
             message: "must be non-negative".to_string(),
         });
     }
-    let ledger = resume_ledger(&args.chart, &args.state)?;
+    let state = resume_state(&args.chart, &args.state)?;
+    let ledger = &state.ledger;
     let account = ledger
         .chart()
         .get_by_code(&args.account)
@@ -61,7 +62,7 @@ pub fn reconcile(args: &ReconcileArgs) -> Result<ReconResult, CliError> {
         Statement::from_json(&statement_json).map_err(|e| CliError::Query(e.to_string()))?;
 
     let candidates = build_candidates_for_statement(
-        &ledger,
+        ledger,
         account_id,
         &statement,
         args.window_days,

@@ -39,6 +39,10 @@ pub enum Command {
     Close(crate::commands::CloseArgs),
     /// Reconcile a statement against one account's postings.
     Reconcile(crate::commands::ReconcileArgs),
+    /// Create a consistent online backup of SQLite ledger state.
+    Backup(crate::commands::BackupArgs),
+    /// Import legacy JSON event-log and lock files into SQLite state.
+    MigrateJson(crate::commands::MigrateJsonArgs),
 }
 
 /// Arguments for the `load` command.
@@ -50,7 +54,7 @@ pub struct LoadArgs {
     /// Path to a journal-entries JSON fixture.
     #[arg(long)]
     pub journal: String,
-    /// Path to write the resulting ledger state (the event log) to.
+    /// Path to initialize with the resulting SQLite ledger state.
     #[arg(long)]
     pub state: String,
 }
@@ -144,6 +148,8 @@ mod tests {
             Command::Report(_) => panic!("expected Load"),
             Command::Close(_) => panic!("expected Load"),
             Command::Reconcile(_) => panic!("expected Load"),
+            Command::Backup(_) => panic!("expected Load"),
+            Command::MigrateJson(_) => panic!("expected Load"),
         }
     }
 }

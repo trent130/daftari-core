@@ -3,6 +3,9 @@ use thiserror::Error;
 /// Errors produced while running a daftari CLI command.
 #[derive(Debug, Error)]
 pub enum CliError {
+    /// Durable state could not be loaded or committed.
+    #[error(transparent)]
+    Repository(#[from] daftari_persistence::RepositoryError),
     /// Reading or writing a file failed.
     #[error("io error on {path}: {source}")]
     Io {
@@ -37,6 +40,9 @@ pub enum CliError {
     /// Posting an entry to the ledger failed.
     #[error(transparent)]
     Ledger(#[from] daftari_store::LedgerError),
+    /// A posting targeted a locked fiscal period.
+    #[error(transparent)]
+    Guard(#[from] daftari_period::GuardError),
     /// A balance query failed (no postings and no fixed currency to
     /// denominate a zero in, or postings spanning more than one currency
     /// with nothing to resolve a single figure from).
@@ -70,6 +76,9 @@ pub enum CliError {
         /// Why the value is invalid.
         message: String,
     },
+    /// A persisted or requested deterministic counter has no next value.
+    #[error("{0} counter is exhausted")]
+    StateExhausted(&'static str),
 }
 
 impl CliError {

@@ -9,7 +9,7 @@ use crate::period::PeriodId;
 /// Locking is a pure set-membership operation, independent of the calendar
 /// that defines the periods themselves: a registry can be queried or updated
 /// without needing the periods' dates at hand.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockRegistry {
     locked: BTreeSet<PeriodId>,
 }

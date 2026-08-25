@@ -3,7 +3,7 @@ use serde::Serialize;
 use daftari_core::{Date, Money};
 
 use crate::error::CliError;
-use crate::state::resume_ledger;
+use crate::state::resume_state;
 
 /// Arguments for the `balance` command.
 #[derive(Debug, clap::Parser, PartialEq, Eq)]
@@ -33,7 +33,8 @@ pub struct BalanceSummary {
 /// Runs the `balance` command: resumes ledger state and reports one
 /// account's normal-signed balance as of `as_of`.
 pub fn balance(args: &BalanceArgs, as_of: Date) -> Result<BalanceSummary, CliError> {
-    let ledger = resume_ledger(&args.chart, &args.state)?;
+    let state = resume_state(&args.chart, &args.state)?;
+    let ledger = &state.ledger;
     let account = ledger
         .chart()
         .get_by_code(&args.account)

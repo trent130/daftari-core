@@ -5,6 +5,7 @@ use daftari_store::{IdGenerator, Ledger, VirtualClock};
 
 use crate::cli::LoadArgs;
 use crate::error::CliError;
+use crate::state::initialize_state;
 
 /// A summary of what `load` did, printed as the command's output.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -30,6 +31,10 @@ pub fn load(args: &LoadArgs, seed: u64) -> Result<LoadSummary, CliError> {
     let journal_json =
         std::fs::read_to_string(&args.journal).map_err(|e| CliError::io(&args.journal, e))?;
     let entries = daftari_core::entries_from_json(&journal_json)?;
+    let entry_count =
+        u64::try_from(entries.len()).map_err(|_| CliError::StateExhausted("entry id"))?;
+    seed.checked_add(entry_count)
+        .ok_or(CliError::StateExhausted("entry id"))?;
 
     let mut ledger = Ledger::new(
         chart,
@@ -51,8 +56,7 @@ pub fn load(args: &LoadArgs, seed: u64) -> Result<LoadSummary, CliError> {
         ledger.post(draft)?;
     }
 
-    let saved = ledger.log().save();
-    std::fs::write(&args.state, saved).map_err(|e| CliError::io(&args.state, e))?;
+    initialize_state(&args.state, ledger.log())?;
 
     Ok(LoadSummary {
         accounts: account_count,
@@ -113,9 +117,9 @@ mod tests {
                 head_seq: Some(0),
             }
         );
-        // State was actually persisted.
-        let persisted = std::fs::read_to_string(state_file.path()).unwrap();
-        assert!(persisted.contains("EntryPosted"));
+        // State was actually persisted and can rebuild the same log.
+        let resumed = crate::state::resume_state(&args.chart, &args.state).unwrap();
+        assert_eq!(resumed.ledger.log().len(), 1);
     }
 
     #[test]
@@ -152,5 +156,21 @@ mod tests {
             state: "/tmp/whatever-state.json".to_string(),
         };
         assert!(matches!(load(&args, 1), Err(CliError::Io { .. })));
+    }
+
+    #[test]
+    fn a_seed_without_room_for_the_journal_is_rejected() {
+        let chart_file = temp_file(sample_chart_json());
+        let journal_file = temp_file(sample_journal_json());
+        let state_file = tempfile::NamedTempFile::new().unwrap();
+        let args = LoadArgs {
+            chart: chart_file.path().to_str().unwrap().to_string(),
+            journal: journal_file.path().to_str().unwrap().to_string(),
+            state: state_file.path().to_str().unwrap().to_string(),
+        };
+        assert!(matches!(
+            load(&args, u64::MAX),
+            Err(CliError::StateExhausted("entry id"))
+        ));
     }
 }

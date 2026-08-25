@@ -1,9 +1,9 @@
 use serde::Serialize;
 
-use daftari_period::{close_period, FiscalCalendar, LockRegistry, PeriodId};
+use daftari_period::{close_period, FiscalCalendar, PeriodId};
 
 use crate::error::CliError;
-use crate::state::{resume_ledger, save_ledger};
+use crate::state::resume_state;
 
 /// Arguments for the `close` command.
 #[derive(Debug, clap::Parser, PartialEq, Eq)]
@@ -17,10 +17,6 @@ pub struct CloseArgs {
     /// Path to a fiscal calendar fixture.
     #[arg(long)]
     pub calendar: String,
-    /// Path to the persisted lock registry - created if it doesn't exist
-    /// yet (every period starts unlocked).
-    #[arg(long)]
-    pub locks: String,
     /// The id of the period to close.
     #[arg(long)]
     pub period: u64,
@@ -43,14 +39,15 @@ pub struct CloseSummary {
 /// fiscal period, then locks it, persisting both the updated ledger state
 /// and the updated lock registry.
 pub fn close(args: &CloseArgs) -> Result<CloseSummary, CliError> {
-    let mut ledger = resume_ledger(&args.chart, &args.state)?;
+    let mut state = resume_state(&args.chart, &args.state)?;
 
     let calendar_json =
         std::fs::read_to_string(&args.calendar).map_err(|e| CliError::io(&args.calendar, e))?;
     let mut calendar =
         FiscalCalendar::from_json(&calendar_json).map_err(|e| CliError::Query(e.to_string()))?;
 
-    let retained_earnings = ledger
+    let retained_earnings = state
+        .ledger
         .chart()
         .get_by_code(&args.retained_earnings)
         .ok_or_else(|| CliError::UnknownAccountCode(args.retained_earnings.clone()))?
@@ -63,32 +60,17 @@ pub fn close(args: &CloseArgs) -> Result<CloseSummary, CliError> {
         .ok_or_else(|| CliError::Query(format!("no period with id {}", args.period)))?
         .clone();
 
-    let mut locks = load_locks(&args.locks)?;
-    let already_closed = locks.is_locked(period.id());
+    let already_closed = state.locks.is_locked(period.id());
 
-    let result = close_period(&period, &calendar, &mut locks, &mut ledger)
+    let result = close_period(&period, &calendar, &mut state.locks, &mut state.ledger)
         .map_err(|e| CliError::Query(e.to_string()))?;
 
-    save_ledger(&ledger, &args.state)?;
-    save_locks(&locks, &args.locks)?;
+    state.commit()?;
 
     Ok(CloseSummary {
         entry_id: result.map(|id| id.0),
         already_closed,
     })
-}
-
-fn load_locks(path: &str) -> Result<LockRegistry, CliError> {
-    match std::fs::read_to_string(path) {
-        Ok(json) => serde_json::from_str(&json).map_err(|e| CliError::json(path, e)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(LockRegistry::new()),
-        Err(e) => Err(CliError::io(path, e)),
-    }
-}
-
-fn save_locks(locks: &LockRegistry, path: &str) -> Result<(), CliError> {
-    let json = serde_json::to_string_pretty(locks).expect("LockRegistry always serializes");
-    std::fs::write(path, json).map_err(|e| CliError::io(path, e))
 }
 
 #[cfg(test)]
@@ -154,13 +136,10 @@ mod tests {
     #[test]
     fn closing_a_period_posts_and_locks_it() {
         let (chart_file, state_file, calendar_file) = loaded_state();
-        let locks_file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::remove_file(locks_file.path()).unwrap();
         let args = CloseArgs {
             chart: chart_file.path().to_str().unwrap().to_string(),
             state: state_file.path().to_str().unwrap().to_string(),
             calendar: calendar_file.path().to_str().unwrap().to_string(),
-            locks: locks_file.path().to_str().unwrap().to_string(),
             period: 1,
             retained_earnings: "3000".to_string(),
         };
@@ -172,13 +151,10 @@ mod tests {
     #[test]
     fn closing_twice_is_idempotent() {
         let (chart_file, state_file, calendar_file) = loaded_state();
-        let locks_file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::remove_file(locks_file.path()).unwrap();
         let args = CloseArgs {
             chart: chart_file.path().to_str().unwrap().to_string(),
             state: state_file.path().to_str().unwrap().to_string(),
             calendar: calendar_file.path().to_str().unwrap().to_string(),
-            locks: locks_file.path().to_str().unwrap().to_string(),
             period: 1,
             retained_earnings: "3000".to_string(),
         };
