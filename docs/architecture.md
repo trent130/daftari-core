@@ -416,3 +416,33 @@ double-counting the same posting.
 order), `unmatched_statement` (statement lines nothing matched), and
 `unmatched_ledger` (postings no match claimed, sorted by sequence number) -
 so a caller sees the full picture, not just the successes.
+
+## Persistence boundary
+
+`daftari-persistence` defines `LedgerRepository` and owns no database driver.
+Its state unit is the event log plus `LockRegistry` at one optimistic revision.
+This keeps accounting, period, reporting, and reconciliation crates independent
+of storage and transport. A local CLI selects `daftari-sqlite`; a service can
+provide a PostgreSQL adapter against the same contract.
+
+The SQLite adapter stores log and locks in one singleton row. Initialization is
+insert-only. Updates execute under `BEGIN IMMEDIATE` and include the revision in
+the `WHERE` clause; zero updated rows means another writer won and returns a
+typed conflict. This supplies both SQLite locking and explicit lost-update
+protection across the read/compute/write command lifecycle. Closing therefore
+cannot durably post its entry without its lock, or persist a lock without its
+entry.
+
+Schema changes are forward-only numbered migrations recorded in
+`schema_migrations` and applied in the same transaction that inspects the
+current version. A database newer than the running binary is rejected. WAL,
+full synchronous writes, startup integrity checking, and SQLite's recovery
+protocol cover process or machine interruption; the online backup API provides
+a consistent backup while readers or writers may exist. Backup destinations are
+create-only to prevent accidental destruction.
+
+The chart and fiscal calendar are not stored in the repository; they remain
+explicit, operator-controlled JSON inputs. The caller must supply the intended
+files on each command, and they are validated before use. Deployments should
+version and protect those files as configuration, and a future service should
+store and authorize their lifecycle as part of its own application model.

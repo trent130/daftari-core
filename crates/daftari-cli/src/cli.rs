@@ -4,15 +4,14 @@ use clap::{Parser, Subcommand};
 #[derive(Debug, Parser)]
 #[command(name = "daftari", version, about)]
 pub struct Cli {
-    /// Seed for the deterministic id generator and logical clock, used when
-    /// creating new ledger state (see `load`). Ignored by commands that
-    /// resume from already-persisted state, since a resumed ledger derives
-    /// its next id and timestamp from the state itself.
+    /// Seed for the deterministic entry-id generator when `load` creates new
+    /// state. The logical clock starts at zero. Ignored by resumed commands,
+    /// which derive both counters from persisted events.
     #[arg(long, global = true, default_value_t = 1)]
     pub seed: u64,
 
-    /// The reference date commands that need "as of" semantics (balance,
-    /// report, close) evaluate against, as `YYYY-MM-DD`. There is no
+    /// The reference date commands that need "as of" semantics (`balance`
+    /// and `report`) evaluate against, as `YYYY-MM-DD`. There is no
     /// wall-clock default - every date-dependent command requires this
     /// explicitly, which is what keeps a given invocation's output fully
     /// reproducible regardless of when it's actually run.
