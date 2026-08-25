@@ -62,6 +62,14 @@ pub enum CliError {
     /// A `--query` string failed to lex, parse, or evaluate.
     #[error("query error: {0}")]
     Query(String),
+    /// A command-line option had a value outside its accepted domain.
+    #[error("invalid value for {argument}: {message}")]
+    InvalidArgument {
+        /// The option name.
+        argument: &'static str,
+        /// Why the value is invalid.
+        message: String,
+    },
 }
 
 impl CliError {

@@ -2,6 +2,7 @@ use daftari_core::{AccountId, Date, Direction, Money};
 use daftari_store::{Clock, Event, Ledger};
 
 use crate::line::StatementLine;
+use crate::statement::Statement;
 
 /// A ledger posting prepared for matching: its amount already re-signed into
 /// the reconciled account's own statement-sign convention (see
@@ -55,6 +56,48 @@ pub fn build_candidates<C: Clock>(
         .collect()
 }
 
+/// Builds candidates that fall within `window_days` of at least one line in
+/// `statement`. This is the statement-aware counterpart to
+/// [`build_candidates`], used when a caller needs to gather postings before
+/// the per-line matching pass. A negative window produces no candidates.
+pub fn build_candidates_for_statement<C: Clock>(
+    ledger: &Ledger<C>,
+    account: AccountId,
+    statement: &Statement,
+    window_days: i64,
+    normal_side: Direction,
+) -> Vec<MatchCandidate> {
+    if window_days < 0 {
+        return Vec::new();
+    }
+    let maximum_distance = window_days as u64;
+    ledger
+        .postings_for(account)
+        .into_iter()
+        .filter(|(_, posting)| {
+            statement.lines().iter().any(|line| {
+                line.date()
+                    .days_between(&posting.value_date())
+                    .unsigned_abs()
+                    <= maximum_distance
+            })
+        })
+        .map(|(seq, posting)| {
+            let signed_amount = if posting.direction() == normal_side {
+                *posting.amount()
+            } else {
+                Money::new(-posting.amount().minor_units(), posting.amount().currency())
+            };
+            MatchCandidate {
+                seq,
+                value_date: posting.value_date(),
+                signed_amount,
+                narration: entry_narration(ledger, seq),
+            }
+        })
+        .collect()
+}
+
 fn entry_narration<C: Clock>(ledger: &Ledger<C>, seq: u64) -> String {
     ledger
         .log()
@@ -96,11 +139,18 @@ pub fn tolerance_candidates<'a>(
     candidates: &'a [MatchCandidate],
     tolerance: i128,
 ) -> Vec<&'a MatchCandidate> {
+    if tolerance < 0 {
+        return Vec::new();
+    }
+    let tolerance = tolerance as u128;
     candidates
         .iter()
         .filter(|c| {
             c.signed_amount.currency() == line.amount().currency()
-                && (c.signed_amount.minor_units() - line.amount().minor_units()).abs() <= tolerance
+                && c.signed_amount
+                    .minor_units()
+                    .abs_diff(line.amount().minor_units())
+                    <= tolerance
         })
         .collect()
 }
@@ -115,9 +165,13 @@ pub fn date_window_candidates<'a>(
     candidates: &'a [MatchCandidate],
     window_days: i64,
 ) -> Vec<&'a MatchCandidate> {
+    if window_days < 0 {
+        return Vec::new();
+    }
+    let window_days = window_days as u64;
     candidates
         .iter()
-        .filter(|c| line.date().days_between(&c.value_date).abs() <= window_days)
+        .filter(|c| line.date().days_between(&c.value_date).unsigned_abs() <= window_days)
         .collect()
 }
 
@@ -173,18 +227,13 @@ fn find_combination_summing_to<'a>(
             return (running == target).then(|| chosen.clone());
         }
         for i in start..pool.len() {
-            chosen.push(pool[i]);
-            if let Some(found) = recurse(
-                pool,
-                i + 1,
-                remaining - 1,
-                running + pool[i].signed_amount.minor_units(),
-                target,
-                chosen,
-            ) {
-                return Some(found);
+            if let Some(next) = running.checked_add(pool[i].signed_amount.minor_units()) {
+                chosen.push(pool[i]);
+                if let Some(found) = recurse(pool, i + 1, remaining - 1, next, target, chosen) {
+                    return Some(found);
+                }
+                chosen.pop();
             }
-            chosen.pop();
         }
         None
     }
@@ -331,6 +380,43 @@ mod tests {
         assert!(date_window_candidates(&stmt_line, &candidates, 3).is_empty());
     }
 
+    #[test]
+    fn statement_candidate_gathering_honours_the_date_window() {
+        let (ledger, till) = ledger_with_one_entry();
+        let statement = Statement::from_json(
+            r#"{
+                "account": 1,
+                "currency": {"code": "KES", "exponent": 2},
+                "lines": [{
+                    "id": "TXN-1", "date": "2024-06-16", "amount": 50000,
+                    "reference": "Consulting fee", "raw": "raw"
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        assert!(
+            build_candidates_for_statement(&ledger, till, &statement, 0, Direction::Debit)
+                .is_empty()
+        );
+        assert_eq!(
+            build_candidates_for_statement(&ledger, till, &statement, 1, Direction::Debit).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn extreme_amount_difference_does_not_overflow() {
+        let stmt_line = line("TXN-1", d(6, 15), i128::MIN, "extreme");
+        let candidates = vec![MatchCandidate {
+            seq: 0,
+            value_date: d(6, 15),
+            signed_amount: Money::new(i128::MAX, kes()),
+            narration: "extreme".to_string(),
+        }];
+        assert!(tolerance_candidates(&stmt_line, &candidates, i128::MAX).is_empty());
+    }
+
     fn ledger_with_two_entries() -> (Ledger<FixedClock>, AccountId) {
         let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
         let till = ledger.chart().get_by_code("1010").unwrap().id();
@@ -364,6 +450,26 @@ mod tests {
         // 300 + 200 = 500, not 499 or 501 - no subset sums to these.
         let stmt_line = line("TXN-1", d(6, 15), 499, "batch");
         assert!(group_candidates(&stmt_line, &candidates, 4).is_none());
+    }
+
+    #[test]
+    fn overflowing_group_sum_is_skipped() {
+        let stmt_line = line("TXN-1", d(6, 15), i128::MIN, "batch");
+        let candidates = vec![
+            MatchCandidate {
+                seq: 0,
+                value_date: d(6, 15),
+                signed_amount: Money::new(i128::MAX, kes()),
+                narration: "batch".to_string(),
+            },
+            MatchCandidate {
+                seq: 1,
+                value_date: d(6, 15),
+                signed_amount: Money::new(1, kes()),
+                narration: "batch".to_string(),
+            },
+        ];
+        assert!(group_candidates(&stmt_line, &candidates, 2).is_none());
     }
 
     #[test]

@@ -1,6 +1,5 @@
-use daftari_core::Date;
 use daftari_recon::{
-    build_candidates, reconcile as run_reconcile, MatchConfig, ReconResult, Statement,
+    build_candidates_for_statement, reconcile as run_reconcile, MatchConfig, ReconResult, Statement,
 };
 
 use crate::error::CliError;
@@ -36,6 +35,18 @@ pub struct ReconcileArgs {
 /// Runs the `reconcile` command: matches a statement's lines against the
 /// named account's postings.
 pub fn reconcile(args: &ReconcileArgs) -> Result<ReconResult, CliError> {
+    if args.tolerance < 0 {
+        return Err(CliError::InvalidArgument {
+            argument: "--tolerance",
+            message: "must be non-negative".to_string(),
+        });
+    }
+    if args.window_days < 0 {
+        return Err(CliError::InvalidArgument {
+            argument: "--window-days",
+            message: "must be non-negative".to_string(),
+        });
+    }
     let ledger = resume_ledger(&args.chart, &args.state)?;
     let account = ledger
         .chart()
@@ -49,8 +60,13 @@ pub fn reconcile(args: &ReconcileArgs) -> Result<ReconResult, CliError> {
     let statement =
         Statement::from_json(&statement_json).map_err(|e| CliError::Query(e.to_string()))?;
 
-    let (from, to) = statement_window(&statement);
-    let candidates = build_candidates(&ledger, account_id, from, to, normal_side);
+    let candidates = build_candidates_for_statement(
+        &ledger,
+        account_id,
+        &statement,
+        args.window_days,
+        normal_side,
+    );
 
     let config = MatchConfig {
         tolerance: args.tolerance,
@@ -58,22 +74,6 @@ pub fn reconcile(args: &ReconcileArgs) -> Result<ReconResult, CliError> {
         max_group_size: args.max_group_size,
     };
     Ok(run_reconcile(statement.lines(), &candidates, &config))
-}
-
-/// Returns the earliest and latest line dates in `statement`, widened by
-/// nothing extra - the caller's `--window-days` is applied per-line during
-/// matching, not to this candidate-gathering window, so this only needs to
-/// cover the statement's own date span.
-fn statement_window(statement: &Statement) -> (Date, Date) {
-    let mut from = None;
-    let mut to = None;
-    for line in statement.lines() {
-        from = Some(from.map_or(line.date(), |f: Date| f.min(line.date())));
-        to = Some(to.map_or(line.date(), |t: Date| t.max(line.date())));
-    }
-    let from = from.unwrap_or(Date::new(1, 1, 1).unwrap());
-    let to = to.unwrap_or(Date::new(1, 1, 1).unwrap());
-    (from, to)
 }
 
 #[cfg(test)]
@@ -180,6 +180,67 @@ mod tests {
         assert!(matches!(
             reconcile(&args),
             Err(CliError::UnknownAccountCode(_))
+        ));
+    }
+
+    #[test]
+    fn window_days_widens_candidate_gathering() {
+        let chart_file = temp_file(sample_chart_json());
+        let journal_file = temp_file(&sample_journal_json().replace("2024-06-15", "2024-06-14"));
+        let state_file = tempfile::NamedTempFile::new().unwrap();
+        load(
+            &LoadArgs {
+                chart: chart_file.path().to_str().unwrap().to_string(),
+                journal: journal_file.path().to_str().unwrap().to_string(),
+                state: state_file.path().to_str().unwrap().to_string(),
+            },
+            1,
+        )
+        .unwrap();
+        let statement_file = temp_file(sample_statement_json());
+        let args = ReconcileArgs {
+            chart: chart_file.path().to_str().unwrap().to_string(),
+            state: state_file.path().to_str().unwrap().to_string(),
+            account: "1010".to_string(),
+            statement: statement_file.path().to_str().unwrap().to_string(),
+            tolerance: 0,
+            window_days: 1,
+            max_group_size: 3,
+        };
+
+        let result = reconcile(&args).unwrap();
+        assert_eq!(result.matched.len(), 1);
+        assert!(result.unmatched_statement.is_empty());
+        assert!(result.unmatched_ledger.is_empty());
+    }
+
+    #[test]
+    fn negative_matching_options_are_rejected() {
+        let mut args = ReconcileArgs {
+            chart: "unused".to_string(),
+            state: "unused".to_string(),
+            account: "unused".to_string(),
+            statement: "unused".to_string(),
+            tolerance: -1,
+            window_days: 0,
+            max_group_size: 3,
+        };
+        assert!(matches!(
+            reconcile(&args),
+            Err(CliError::InvalidArgument {
+                argument: "--tolerance",
+                ..
+            })
+        ));
+
+        args.tolerance = 0;
+        args.window_days = -1;
+        assert!(matches!(
+            reconcile(&args),
+            Err(CliError::InvalidArgument {
+                argument: "--window-days",
+                ..
+            })
         ));
     }
 }
