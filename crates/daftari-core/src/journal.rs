@@ -27,6 +27,14 @@ pub enum EntryError {
         /// Sum of credit minor units in that currency.
         credits: i128,
     },
+    /// Summing one side of an entry exceeded the representable minor-unit range.
+    #[error("{side:?} total overflowed in {currency}")]
+    TotalOverflow {
+        /// The currency whose side could not be represented.
+        currency: Currency,
+        /// The side whose total overflowed.
+        side: Direction,
+    },
     /// A posting carried a negative amount. Sign is expressed by the direction of
     /// the leg, never by a negative amount.
     #[error("posting amounts must be non-negative")]
@@ -236,9 +244,9 @@ impl EntryBuilder {
         if self.postings.len() < 2 {
             return Err(EntryError::TooFewPostings(self.postings.len()));
         }
-        // Fold each leg into per-currency debit and credit totals. i128 cannot
-        // overflow here in practice, but the arithmetic stays checked anyway: a
-        // sum that exceeds i128 cannot balance meaningfully either.
+        // Fold each leg into per-currency debit and credit totals. An entry whose
+        // mathematical total exceeds i128 cannot be validated by comparing wrapped
+        // machine integers, so overflow is an explicit construction error.
         let mut totals: BTreeMap<Currency, (i128, i128)> = BTreeMap::new();
         for posting in &self.postings {
             let minor = posting.amount().minor_units();
@@ -246,10 +254,15 @@ impl EntryBuilder {
                 return Err(EntryError::NegativeAmount);
             }
             let entry = totals.entry(posting.amount().currency()).or_insert((0, 0));
-            match posting.direction() {
-                Direction::Debit => entry.0 += minor,
-                Direction::Credit => entry.1 += minor,
-            }
+            let side = posting.direction();
+            let total = match side {
+                Direction::Debit => &mut entry.0,
+                Direction::Credit => &mut entry.1,
+            };
+            *total = total.checked_add(minor).ok_or(EntryError::TotalOverflow {
+                currency: posting.amount().currency(),
+                side,
+            })?;
         }
         for (currency, (debits, credits)) in totals {
             if debits != credits {

@@ -88,6 +88,26 @@ fn negative_amount_is_rejected_before_balancing_can_hide_it() {
 }
 
 #[test]
+fn side_total_overflow_is_rejected_instead_of_wrapping() {
+    let err = JournalEntry::builder(EntryId(1), date(), "overflow")
+        .debit(AccountId(1), Money::new(i128::MAX, kes()))
+        .debit(AccountId(1), Money::new(1, kes()))
+        .credit(AccountId(2), Money::new(i128::MAX, kes()))
+        .credit(AccountId(2), Money::new(1, kes()))
+        .build()
+        .unwrap_err();
+
+    assert_eq!(
+        err,
+        EntryError::TotalOverflow {
+            currency: kes(),
+            side: daftari_core::Direction::Debit,
+        }
+    );
+    assert_eq!(err.to_string(), "Debit total overflowed in KES");
+}
+
+#[test]
 fn unknown_account_carries_the_offending_id() {
     let err = JournalEntry::builder(EntryId(1), date(), "ghost")
         .debit(AccountId(404), Money::new(100, kes()))
