@@ -90,7 +90,7 @@ impl<'a, C: Clock> ReportContext<'a, C> {
             .get(account)
             .ok_or(ContextError::UnknownAccount(account))?;
         let fixed = chart_account.currency();
-        let mut raw = self.ledger.raw_balances(account);
+        let mut raw = self.ledger.raw_balances(account)?;
         match fixed {
             Some(currency) => {
                 let minor = raw.remove(&currency).unwrap_or(0);

@@ -25,6 +25,48 @@ pub enum BalanceError {
     /// A windowed query was given `from > to`.
     #[error(transparent)]
     InvertedRange(#[from] daftari_core::InvertedRange),
+    /// Deriving a balance exceeded the representable minor-unit range.
+    #[error("balance overflow for account {account:?} in {currency}")]
+    Overflow {
+        /// The account whose derived balance could not be represented.
+        account: AccountId,
+        /// The currency whose minor-unit total overflowed.
+        currency: Currency,
+    },
+}
+
+pub(crate) fn checked_posting_total(
+    total: i128,
+    amount: i128,
+    direction: Direction,
+    account: AccountId,
+    currency: Currency,
+) -> Result<i128, BalanceError> {
+    let next = match direction {
+        Direction::Debit => total.checked_add(amount),
+        Direction::Credit => total.checked_sub(amount),
+    };
+    next.ok_or(BalanceError::Overflow { account, currency })
+}
+
+pub(crate) fn checked_balance_add(
+    lhs: i128,
+    rhs: i128,
+    account: AccountId,
+    currency: Currency,
+) -> Result<i128, BalanceError> {
+    lhs.checked_add(rhs)
+        .ok_or(BalanceError::Overflow { account, currency })
+}
+
+pub(crate) fn checked_balance_sign(
+    raw: i128,
+    sign: i128,
+    account: AccountId,
+    currency: Currency,
+) -> Result<i128, BalanceError> {
+    raw.checked_mul(sign)
+        .ok_or(BalanceError::Overflow { account, currency })
 }
 
 impl<C: Clock> Ledger<C> {
@@ -39,7 +81,10 @@ impl<C: Clock> Ledger<C> {
     /// the fold starts from the snapshot's restored balance for `account`
     /// instead of zero - the log then holds only the tail of events after the
     /// snapshot, and the result is identical to folding the full history.
-    pub fn raw_balances(&self, account: AccountId) -> BTreeMap<Currency, i128> {
+    pub fn raw_balances(
+        &self,
+        account: AccountId,
+    ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
         let mut totals: BTreeMap<Currency, i128> = self
             .restored_currencies(account)
             .into_iter()
@@ -52,13 +97,16 @@ impl<C: Clock> Ledger<C> {
                     continue;
                 }
                 let slot = totals.entry(posting.amount().currency()).or_insert(0);
-                match posting.direction() {
-                    Direction::Debit => *slot += posting.amount().minor_units(),
-                    Direction::Credit => *slot -= posting.amount().minor_units(),
-                }
+                *slot = checked_posting_total(
+                    *slot,
+                    posting.amount().minor_units(),
+                    posting.direction(),
+                    account,
+                    posting.amount().currency(),
+                )?;
             }
         }
-        totals
+        Ok(totals)
     }
 
     /// Returns the normal balance of `account` as a typed [`Money`].
@@ -126,31 +174,29 @@ impl<C: Clock> Ledger<C> {
             Direction::Debit => 1,
             Direction::Credit => -1,
         };
-        let mut totals = self.raw_balances(root);
+        let mut totals = self.raw_balances(root)?;
         for descendant in self.chart().descendants_of(root) {
-            for (currency, raw) in self.raw_balances(descendant.id()) {
-                *totals.entry(currency).or_insert(0) += raw;
+            for (currency, raw) in self.raw_balances(descendant.id())? {
+                let total = totals.entry(currency).or_insert(0);
+                *total = checked_balance_add(*total, raw, root, currency)?;
             }
         }
-        Ok(totals
+        totals
             .into_iter()
-            .map(|(currency, raw)| (currency, raw * sign))
-            .collect())
+            .map(|(currency, raw)| Ok((currency, checked_balance_sign(raw, sign, root, currency)?)))
+            .collect()
     }
 
     /// Produces the full balance picture: every account in the chart mapped to its
     /// per-currency normal balance, in deterministic (id, then currency) order.
     /// Accounts with no postings appear with an empty inner map, so the snapshot
     /// always covers the entire chart.
-    pub fn all_balances(&self) -> BTreeMap<AccountId, BTreeMap<Currency, i128>> {
+    pub fn all_balances(
+        &self,
+    ) -> Result<BTreeMap<AccountId, BTreeMap<Currency, i128>>, BalanceError> {
         self.chart()
             .account_ids()
-            .map(|id| {
-                let normal = self
-                    .normal_balances(id)
-                    .expect("ids come from the chart itself");
-                (id, normal)
-            })
+            .map(|id| Ok((id, self.normal_balances(id)?)))
             .collect()
     }
 
@@ -158,21 +204,22 @@ impl<C: Clock> Ledger<C> {
     /// double-entry ledger every entry adds equal debits and credits, so every
     /// total must be zero; the returned map contains only currencies whose total
     /// is *non*-zero. An empty map means the ledger identity holds.
-    pub fn zero_sum_residuals(&self) -> BTreeMap<Currency, i128> {
+    pub fn zero_sum_residuals(&self) -> Result<BTreeMap<Currency, i128>, BalanceError> {
         let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
         for id in self.chart().account_ids() {
-            for (currency, raw) in self.raw_balances(id) {
-                *totals.entry(currency).or_insert(0) += raw;
+            for (currency, raw) in self.raw_balances(id)? {
+                let total = totals.entry(currency).or_insert(0);
+                *total = checked_balance_add(*total, raw, id, currency)?;
             }
         }
         totals.retain(|_, total| *total != 0);
-        totals
+        Ok(totals)
     }
 
     /// Returns true when Σ raw balances over all accounts is zero in every
     /// currency - the fundamental double-entry identity.
-    pub fn is_zero_sum(&self) -> bool {
-        self.zero_sum_residuals().is_empty()
+    pub fn is_zero_sum(&self) -> Result<bool, BalanceError> {
+        Ok(self.zero_sum_residuals()?.is_empty())
     }
 
     /// Folds the log into the normal balance of `account`: the raw balance signed
@@ -193,11 +240,15 @@ impl<C: Clock> Ledger<C> {
             Direction::Debit => 1,
             Direction::Credit => -1,
         };
-        Ok(self
-            .raw_balances(account)
+        self.raw_balances(account)?
             .into_iter()
-            .map(|(currency, raw)| (currency, raw * sign))
-            .collect())
+            .map(|(currency, raw)| {
+                Ok((
+                    currency,
+                    checked_balance_sign(raw, sign, account, currency)?,
+                ))
+            })
+            .collect()
     }
 }
 
@@ -232,7 +283,7 @@ mod tests {
             .debit(till, Money::new(500, kes()))
             .credit(revenue, Money::new(500, kes()));
         ledger.post(draft).unwrap();
-        assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&500));
+        assert_eq!(ledger.raw_balances(till).unwrap().get(&kes()), Some(&500));
     }
 
     #[test]
@@ -245,7 +296,10 @@ mod tests {
             .debit(till, Money::new(500, kes()))
             .credit(revenue, Money::new(500, kes()));
         ledger.post(draft).unwrap();
-        assert_eq!(ledger.raw_balances(revenue).get(&kes()), Some(&-500));
+        assert_eq!(
+            ledger.raw_balances(revenue).unwrap().get(&kes()),
+            Some(&-500)
+        );
     }
 
     #[test]
@@ -264,7 +318,7 @@ mod tests {
             .debit(payable, Money::new(300, kes()))
             .credit(till, Money::new(300, kes()));
         ledger.post(payment).unwrap();
-        assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&500));
+        assert_eq!(ledger.raw_balances(till).unwrap().get(&kes()), Some(&500));
     }
 
     #[test]
@@ -294,7 +348,10 @@ mod tests {
             .credit(payable, Money::new(9_000, kes()));
         ledger.post(draft).unwrap();
         // Raw is negative (credit-heavy); normal flips it positive.
-        assert_eq!(ledger.raw_balances(payable).get(&kes()), Some(&-9_000));
+        assert_eq!(
+            ledger.raw_balances(payable).unwrap().get(&kes()),
+            Some(&-9_000)
+        );
         assert_eq!(
             ledger.normal_balances(payable).unwrap().get(&kes()),
             Some(&9_000)
@@ -313,7 +370,10 @@ mod tests {
             .debit(equity, Money::new(1_200, kes()))
             .credit(depreciation, Money::new(1_200, kes()));
         ledger.post(draft).unwrap();
-        assert_eq!(ledger.raw_balances(depreciation).get(&kes()), Some(&-1_200));
+        assert_eq!(
+            ledger.raw_balances(depreciation).unwrap().get(&kes()),
+            Some(&-1_200)
+        );
         assert_eq!(
             ledger.normal_balances(depreciation).unwrap().get(&kes()),
             Some(&1_200)
@@ -575,7 +635,7 @@ mod tests {
             .debit(till, Money::new(500, kes()))
             .credit(revenue, Money::new(500, kes()));
         ledger.post(draft).unwrap();
-        let snapshot = ledger.all_balances();
+        let snapshot = ledger.all_balances().unwrap();
         assert_eq!(snapshot.len(), ledger.chart().len());
         let ids: Vec<AccountId> = snapshot.keys().copied().collect();
         let mut sorted = ids.clone();
@@ -597,7 +657,7 @@ mod tests {
             .debit(till, Money::new(2_400, kes()))
             .credit(payable, Money::new(2_400, kes()));
         ledger.post(draft).unwrap();
-        let snapshot = ledger.all_balances();
+        let snapshot = ledger.all_balances().unwrap();
         for (&id, balances) in &snapshot {
             assert_eq!(balances, &ledger.normal_balances(id).unwrap());
         }
@@ -609,22 +669,22 @@ mod tests {
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         let revenue = ledger.chart().get_by_code("4000").unwrap().id();
         let payable = ledger.chart().get_by_code("2000").unwrap().id();
-        assert!(ledger.is_zero_sum());
+        assert!(ledger.is_zero_sum().unwrap());
         for amount in [100, 2_500, 999] {
             let draft = ledger
                 .draft(june15(), "fee")
                 .debit(till, Money::new(amount, kes()))
                 .credit(revenue, Money::new(amount, kes()));
             ledger.post(draft).unwrap();
-            assert!(ledger.is_zero_sum());
+            assert!(ledger.is_zero_sum().unwrap());
         }
         let payment = ledger
             .draft(june15(), "supplier paid")
             .debit(payable, Money::new(700, kes()))
             .credit(till, Money::new(700, kes()));
         ledger.post(payment).unwrap();
-        assert!(ledger.is_zero_sum());
-        assert!(ledger.zero_sum_residuals().is_empty());
+        assert!(ledger.is_zero_sum().unwrap());
+        assert!(ledger.zero_sum_residuals().unwrap().is_empty());
     }
 
     #[test]
@@ -642,7 +702,7 @@ mod tests {
             .debit(usd_account, Money::new(250, usd()))
             .credit(revenue, Money::new(250, usd()));
         ledger.post(mixed).unwrap();
-        assert!(ledger.is_zero_sum());
+        assert!(ledger.is_zero_sum().unwrap());
     }
 
     #[test]
@@ -658,6 +718,50 @@ mod tests {
     fn an_unposted_account_has_an_empty_raw_balance() {
         let ledger = ledger();
         let equity = ledger.chart().get_by_code("3000").unwrap().id();
-        assert!(ledger.raw_balances(equity).is_empty());
+        assert!(ledger.raw_balances(equity).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cumulative_raw_balance_overflow_is_typed() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for amount in [i128::MAX, 1] {
+            let draft = ledger
+                .draft(june15(), "overflow boundary")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+
+        assert_eq!(
+            ledger.raw_balances(till),
+            Err(BalanceError::Overflow {
+                account: till,
+                currency: kes(),
+            })
+        );
+    }
+
+    #[test]
+    fn normal_sign_overflow_is_typed() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for amount in [i128::MAX, 1] {
+            let draft = ledger
+                .draft(june15(), "normal sign boundary")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+
+        assert_eq!(
+            ledger.normal_balances(revenue),
+            Err(BalanceError::Overflow {
+                account: revenue,
+                currency: kes(),
+            })
+        );
     }
 }

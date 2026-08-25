@@ -232,6 +232,7 @@ mod tests {
         assert_eq!(
             ledger
                 .raw_balances_as_of(revenue, d(6, 30))
+                .unwrap()
                 .get(&kes())
                 .copied()
                 .unwrap_or(0),
@@ -241,7 +242,7 @@ mod tests {
             ledger.normal_balances(equity).unwrap().get(&kes()),
             Some(&1_000)
         );
-        assert!(ledger.is_zero_sum());
+        assert!(ledger.is_zero_sum().unwrap());
     }
 
     #[test]
@@ -287,7 +288,7 @@ mod tests {
             ledger.normal_balances(equity).unwrap().get(&kes()),
             Some(&600)
         );
-        assert!(ledger.is_zero_sum());
+        assert!(ledger.is_zero_sum().unwrap());
     }
 
     #[test]
@@ -475,11 +476,17 @@ mod tests {
         // Each currency zeroes and rolls up independently; neither leaks into
         // the other.
         assert_eq!(
-            ledger.raw_balances_as_of(revenue, d(6, 30)).get(&kes()),
+            ledger
+                .raw_balances_as_of(revenue, d(6, 30))
+                .unwrap()
+                .get(&kes()),
             Some(&0)
         );
         assert_eq!(
-            ledger.raw_balances_as_of(revenue, d(6, 30)).get(&usd),
+            ledger
+                .raw_balances_as_of(revenue, d(6, 30))
+                .unwrap()
+                .get(&usd),
             Some(&0)
         );
         assert_eq!(
@@ -490,7 +497,7 @@ mod tests {
             ledger.normal_balances(equity).unwrap().get(&usd),
             Some(&300)
         );
-        assert!(ledger.is_zero_sum());
+        assert!(ledger.is_zero_sum().unwrap());
     }
 
     #[test]

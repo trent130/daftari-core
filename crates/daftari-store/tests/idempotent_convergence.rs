@@ -90,12 +90,15 @@ fn any_submission_order_converges_to_the_same_state() {
 
     let till = ledger_a.chart().get_by_code("1010").unwrap().id();
     assert_eq!(
-        ledger_a.raw_balances(till).get(&kes()),
-        ledger_b.raw_balances(till).get(&kes())
+        ledger_a.raw_balances(till).unwrap().get(&kes()),
+        ledger_b.raw_balances(till).unwrap().get(&kes())
     );
-    assert_eq!(ledger_a.raw_balances(till).get(&kes()), Some(&1_250));
-    assert!(ledger_a.is_zero_sum());
-    assert!(ledger_b.is_zero_sum());
+    assert_eq!(
+        ledger_a.raw_balances(till).unwrap().get(&kes()),
+        Some(&1_250)
+    );
+    assert!(ledger_a.is_zero_sum().unwrap());
+    assert!(ledger_b.is_zero_sum().unwrap());
 
     // Every logical key resolves to a valid id in both ledgers.
     for submission in &logical {

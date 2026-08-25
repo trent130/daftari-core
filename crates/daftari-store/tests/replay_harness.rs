@@ -43,7 +43,7 @@ fn snapshot_then_tail_matches_full_replay_at_every_boundary() {
     // Try snapshotting after every possible entry count, from none to all.
     for snapshot_at in 0..=total_entries {
         let prefix = build_ledger(snapshot_at);
-        let snapshot = prefix.take_snapshot();
+        let snapshot = prefix.take_snapshot().unwrap();
         assert_eq!(snapshot.at_seq, snapshot_at as u64);
 
         let mut restored = snapshot.restore_into(
@@ -58,18 +58,21 @@ fn snapshot_then_tail_matches_full_replay_at_every_boundary() {
             full.normal_balances(till).unwrap(),
             "mismatch at snapshot_at = {snapshot_at}"
         );
-        assert_eq!(restored.is_zero_sum(), full.is_zero_sum());
-        assert!(restored.is_zero_sum(), "snapshot_at = {snapshot_at}");
+        assert_eq!(restored.is_zero_sum().unwrap(), full.is_zero_sum().unwrap());
+        assert!(
+            restored.is_zero_sum().unwrap(),
+            "snapshot_at = {snapshot_at}"
+        );
         // Payable never received postings; both should agree it's empty.
-        assert!(restored.raw_balances(payable).is_empty());
-        assert!(full.raw_balances(payable).is_empty());
+        assert!(restored.raw_balances(payable).unwrap().is_empty());
+        assert!(full.raw_balances(payable).unwrap().is_empty());
     }
 }
 
 #[test]
 fn a_snapshot_at_the_very_end_needs_no_tail_replay() {
     let full = build_ledger(5);
-    let snapshot = full.take_snapshot();
+    let snapshot = full.take_snapshot().unwrap();
     let restored = snapshot.restore_into(
         chart(),
         VirtualClock::new(daftari_core::Timestamp(0)),

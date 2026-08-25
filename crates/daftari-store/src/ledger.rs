@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(first_id, retry_id);
         assert_eq!(ledger.log().len(), 1);
         // The committed entry is the original 100, not the drifted 999.
-        assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&100));
+        assert_eq!(ledger.raw_balances(till).unwrap().get(&kes()), Some(&100));
     }
 
     #[test]
@@ -700,7 +700,7 @@ mod tests {
             .unwrap();
         assert_ne!(first_id, second_id);
         assert_eq!(ledger.log().len(), 2);
-        assert_eq!(ledger.raw_balances(till).get(&kes()), Some(&200));
+        assert_eq!(ledger.raw_balances(till).unwrap().get(&kes()), Some(&200));
     }
 
     #[test]

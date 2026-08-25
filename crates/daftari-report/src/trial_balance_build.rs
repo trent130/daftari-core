@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use thiserror::Error;
 
 use daftari_core::{Currency, Date, Money, RateTable, Rounding};
-use daftari_store::Clock;
+use daftari_store::{BalanceError, Clock};
 
 use crate::trial_balance::{TrialBalance, TrialBalanceRow};
 use crate::valuation::{valuation, ValuationError};
@@ -11,6 +11,9 @@ use crate::valuation::{valuation, ValuationError};
 /// Error produced by [`build_trial_balance`].
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TrialBalanceError {
+    /// Deriving an account balance failed.
+    #[error(transparent)]
+    Balance(#[from] BalanceError),
     /// Valuing an account's balance into the reporting currency failed.
     #[error(transparent)]
     Valuation(#[from] ValuationError),
@@ -77,7 +80,7 @@ pub fn build_trial_balance<C: Clock>(
             .chart()
             .get(id)
             .expect("id came from the chart itself");
-        let raw: BTreeMap<Currency, i128> = ledger.raw_balances_as_of(id, as_of);
+        let raw: BTreeMap<Currency, i128> = ledger.raw_balances_as_of(id, as_of)?;
         let valued = valuation(&raw, reporting_currency, rate_table, mode)?;
 
         let (debit, credit) = if valued.minor_units() >= 0 {

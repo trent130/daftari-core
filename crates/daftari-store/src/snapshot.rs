@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use daftari_core::{AccountId, ChartOfAccounts, Currency, EntryId};
 
+use crate::balance::BalanceError;
 use crate::clock::Clock;
 use crate::idempotency::IdempotencyKey;
 use crate::ids::IdGenerator;
@@ -103,7 +104,7 @@ impl<C: Clock> Ledger<C> {
     /// sequence. Taking a snapshot of an empty ledger yields `at_seq: 0` with
     /// empty balances, matching the convention that a fresh log's "head" is
     /// position zero before anything has been appended.
-    pub fn take_snapshot(&self) -> Snapshot {
+    pub fn take_snapshot(&self) -> Result<Snapshot, BalanceError> {
         let at_seq = self.log().head_seq().map_or(0, |seq| seq + 1);
         // Raw balances, not normal-signed ones: the offset that a restored
         // ledger folds the tail log on top of must be in the same "raw" terms
@@ -112,14 +113,14 @@ impl<C: Clock> Ledger<C> {
         let balances = self
             .chart()
             .account_ids()
-            .map(|id| (id, self.raw_balances(id).into_iter().collect()))
-            .collect();
+            .map(|id| Ok((id, self.raw_balances(id)?.into_iter().collect())))
+            .collect::<Result<_, BalanceError>>()?;
         let idempotency_index = self.idempotency_index_entries();
-        Snapshot {
+        Ok(Snapshot {
             at_seq,
             balances,
             idempotency_index,
-        }
+        })
     }
 }
 
@@ -159,7 +160,7 @@ mod tests {
             .post_with_key(draft, IdempotencyKey::new("req-1").unwrap())
             .unwrap();
 
-        let snapshot = original.take_snapshot();
+        let snapshot = original.take_snapshot().unwrap();
         let fresh_chart =
             ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
         let restored = snapshot.restore_into(
@@ -222,7 +223,7 @@ mod tests {
                 .credit(revenue, Money::new(amount, kes));
             prefix.post(draft).unwrap();
         }
-        let snapshot = prefix.take_snapshot();
+        let snapshot = prefix.take_snapshot().unwrap();
 
         let mut restored = snapshot.restore_into(
             chart_for(),
@@ -235,8 +236,8 @@ mod tests {
             restored.normal_balances(till).unwrap(),
             full.normal_balances(till).unwrap()
         );
-        assert_eq!(restored.is_zero_sum(), full.is_zero_sum());
-        assert!(restored.is_zero_sum());
+        assert_eq!(restored.is_zero_sum().unwrap(), full.is_zero_sum().unwrap());
+        assert!(restored.is_zero_sum().unwrap());
     }
 
     #[test]
@@ -319,7 +320,7 @@ mod tests {
                 .credit(revenue, Money::new(amount, kes));
             prefix.post(draft).unwrap();
         }
-        let snapshot = prefix.take_snapshot();
+        let snapshot = prefix.take_snapshot().unwrap();
         let mut restored = snapshot.restore_into(
             chart_for(),
             VirtualClock::new(Timestamp(0)),
@@ -343,10 +344,14 @@ mod tests {
         // point plus the restored opening balance equals the true as-of.
         let tail_running = restored.running_balance(till, kes, window_end).unwrap();
         let tail_only_total = tail_running.last().unwrap().balance;
-        let opening = *prefix.raw_balances(till).get(&kes).unwrap_or(&0);
+        let opening = *prefix.raw_balances(till).unwrap().get(&kes).unwrap_or(&0);
         assert_eq!(
             opening + tail_only_total,
-            *full.raw_balances_as_of(till, window_end).get(&kes).unwrap()
+            *full
+                .raw_balances_as_of(till, window_end)
+                .unwrap()
+                .get(&kes)
+                .unwrap()
         );
     }
 
@@ -367,7 +372,7 @@ mod tests {
             .credit(revenue, Money::new(500, Currency::new("KES", 2).unwrap()));
         ledger.post(draft).unwrap();
 
-        let snapshot = ledger.take_snapshot();
+        let snapshot = ledger.take_snapshot().unwrap();
         assert_eq!(snapshot.at_seq, 1);
         let till_balance: BTreeMap<Currency, i128> = snapshot
             .balances
@@ -388,7 +393,7 @@ mod tests {
         let chart =
             ChartOfAccounts::from_json(include_str!("../../../fixtures/chart.json")).unwrap();
         let ledger = Ledger::new(chart, VirtualClock::new(Timestamp(0)), IdGenerator::new(1));
-        let snapshot = ledger.take_snapshot();
+        let snapshot = ledger.take_snapshot().unwrap();
         assert_eq!(snapshot.at_seq, 0);
         assert!(snapshot.idempotency_index.is_empty());
     }

@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use daftari_core::{AccountId, Currency, Date, DateRange, Direction};
 
-use crate::balance::BalanceError;
+use crate::balance::{
+    checked_balance_add, checked_balance_sign, checked_posting_total, BalanceError,
+};
 use crate::clock::Clock;
 use crate::event::Event;
 use crate::ledger::Ledger;
@@ -23,7 +25,11 @@ impl<C: Clock> Ledger<C> {
     /// Raw balance of `account` counting only postings with `value_date <= date`.
     /// The boundary is inclusive: a posting dated exactly `date` is counted. This
     /// inclusivity rule is the single definition used by every as-of query.
-    pub fn raw_balances_as_of(&self, account: AccountId, date: Date) -> BTreeMap<Currency, i128> {
+    pub fn raw_balances_as_of(
+        &self,
+        account: AccountId,
+        date: Date,
+    ) -> Result<BTreeMap<Currency, i128>, BalanceError> {
         let mut totals: BTreeMap<Currency, i128> = BTreeMap::new();
         for sequenced in self.log().iter() {
             let Event::EntryPosted { entry, .. } = &sequenced.event;
@@ -32,13 +38,16 @@ impl<C: Clock> Ledger<C> {
                     continue;
                 }
                 let slot = totals.entry(posting.amount().currency()).or_insert(0);
-                match posting.direction() {
-                    Direction::Debit => *slot += posting.amount().minor_units(),
-                    Direction::Credit => *slot -= posting.amount().minor_units(),
-                }
+                *slot = checked_posting_total(
+                    *slot,
+                    posting.amount().minor_units(),
+                    posting.direction(),
+                    account,
+                    posting.amount().currency(),
+                )?;
             }
         }
-        totals
+        Ok(totals)
     }
 
     /// Produces the running balance of `account` in `currency`, one point per
@@ -66,11 +75,15 @@ impl<C: Clock> Ledger<C> {
             if posting.value_date() > up_to || posting.amount().currency() != currency {
                 continue;
             }
-            let raw = match posting.direction() {
-                Direction::Debit => posting.amount().minor_units(),
-                Direction::Credit => -posting.amount().minor_units(),
-            };
-            cumulative += raw * sign;
+            let raw = checked_posting_total(
+                0,
+                posting.amount().minor_units(),
+                posting.direction(),
+                account,
+                currency,
+            )?;
+            let signed = checked_balance_sign(raw, sign, account, currency)?;
+            cumulative = checked_balance_add(cumulative, signed, account, currency)?;
             series.push(RunningPoint {
                 seq,
                 value_date: posting.value_date(),
@@ -109,11 +122,17 @@ impl<C: Clock> Ledger<C> {
                 if posting.account() != account || !window.contains(posting.value_date()) {
                     continue;
                 }
-                let raw = match posting.direction() {
-                    Direction::Debit => posting.amount().minor_units(),
-                    Direction::Credit => -posting.amount().minor_units(),
-                };
-                *totals.entry(posting.amount().currency()).or_insert(0) += raw * sign;
+                let currency = posting.amount().currency();
+                let raw = checked_posting_total(
+                    0,
+                    posting.amount().minor_units(),
+                    posting.direction(),
+                    account,
+                    currency,
+                )?;
+                let signed = checked_balance_sign(raw, sign, account, currency)?;
+                let total = totals.entry(currency).or_insert(0);
+                *total = checked_balance_add(*total, signed, account, currency)?;
             }
         }
         totals.retain(|_, total| *total != 0);
@@ -137,31 +156,30 @@ impl<C: Clock> Ledger<C> {
             Direction::Debit => 1,
             Direction::Credit => -1,
         };
-        let mut totals = self.raw_balances_as_of(root, date);
+        let mut totals = self.raw_balances_as_of(root, date)?;
         for descendant in self.chart().descendants_of(root) {
-            for (currency, raw) in self.raw_balances_as_of(descendant.id(), date) {
-                *totals.entry(currency).or_insert(0) += raw;
+            for (currency, raw) in self.raw_balances_as_of(descendant.id(), date)? {
+                let total = totals.entry(currency).or_insert(0);
+                *total = checked_balance_add(*total, raw, root, currency)?;
             }
         }
-        Ok(totals
+        totals
             .into_iter()
-            .map(|(currency, raw)| (currency, raw * sign))
-            .collect())
+            .map(|(currency, raw)| Ok((currency, checked_balance_sign(raw, sign, root, currency)?)))
+            .collect()
     }
 
     /// Produces the full balance picture as of `date` (inclusive): every account
     /// in the chart mapped to its per-currency normal balance at that boundary,
     /// in deterministic (id, then currency) order. The as-of counterpart of
     /// `all_balances`; at a date on or after every posting the two agree.
-    pub fn all_balances_as_of(&self, date: Date) -> BTreeMap<AccountId, BTreeMap<Currency, i128>> {
+    pub fn all_balances_as_of(
+        &self,
+        date: Date,
+    ) -> Result<BTreeMap<AccountId, BTreeMap<Currency, i128>>, BalanceError> {
         self.chart()
             .account_ids()
-            .map(|id| {
-                let normal = self
-                    .normal_balances_as_of(id, date)
-                    .expect("ids come from the chart itself");
-                (id, normal)
-            })
+            .map(|id| Ok((id, self.normal_balances_as_of(id, date)?)))
             .collect()
     }
 
@@ -180,11 +198,15 @@ impl<C: Clock> Ledger<C> {
             Direction::Debit => 1,
             Direction::Credit => -1,
         };
-        Ok(self
-            .raw_balances_as_of(account, date)
+        self.raw_balances_as_of(account, date)?
             .into_iter()
-            .map(|(currency, raw)| (currency, raw * sign))
-            .collect())
+            .map(|(currency, raw)| {
+                Ok((
+                    currency,
+                    checked_balance_sign(raw, sign, account, currency)?,
+                ))
+            })
+            .collect()
     }
 }
 
@@ -224,7 +246,10 @@ mod tests {
         let mut ledger = ledger();
         post_fee(&mut ledger, d(6, 15), 500);
         let till = ledger.chart().get_by_code("1010").unwrap().id();
-        assert!(ledger.raw_balances_as_of(till, d(6, 14)).is_empty());
+        assert!(ledger
+            .raw_balances_as_of(till, d(6, 14))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -233,7 +258,10 @@ mod tests {
         post_fee(&mut ledger, d(6, 15), 500);
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         assert_eq!(
-            ledger.raw_balances_as_of(till, d(6, 15)).get(&kes()),
+            ledger
+                .raw_balances_as_of(till, d(6, 15))
+                .unwrap()
+                .get(&kes()),
             Some(&500)
         );
     }
@@ -245,12 +273,18 @@ mod tests {
         post_fee(&mut ledger, d(6, 20), 900);
         let till = ledger.chart().get_by_code("1010").unwrap().id();
         assert_eq!(
-            ledger.raw_balances_as_of(till, d(6, 15)).get(&kes()),
+            ledger
+                .raw_balances_as_of(till, d(6, 15))
+                .unwrap()
+                .get(&kes()),
             Some(&300)
         );
         // The full picture appears once the boundary passes the later posting.
         assert_eq!(
-            ledger.raw_balances_as_of(till, d(6, 30)).get(&kes()),
+            ledger
+                .raw_balances_as_of(till, d(6, 30))
+                .unwrap()
+                .get(&kes()),
             Some(&1_200)
         );
     }
@@ -273,7 +307,10 @@ mod tests {
         let truncated = ledger.running_balance(till, kes(), d(6, 15)).unwrap();
         assert_eq!(truncated.last().unwrap().balance, 800);
         assert_eq!(
-            ledger.raw_balances_as_of(till, d(6, 15)).get(&kes()),
+            ledger
+                .raw_balances_as_of(till, d(6, 15))
+                .unwrap()
+                .get(&kes()),
             Some(&800)
         );
     }
@@ -366,10 +403,12 @@ mod tests {
             .unwrap();
         let at_end = *ledger
             .raw_balances_as_of(till, d(6, 20))
+            .unwrap()
             .get(&kes())
             .unwrap();
         let before_start = *ledger
             .raw_balances_as_of(till, d(6, 9))
+            .unwrap()
             .get(&kes())
             .unwrap();
         assert_eq!(movement, at_end - before_start);
@@ -422,13 +461,19 @@ mod tests {
         // cheque: it must not appear in any as-of view before its value date.
         post_fee(&mut ledger, d(7, 15), 5_000);
         let till = ledger.chart().get_by_code("1010").unwrap().id();
-        assert!(ledger.raw_balances_as_of(till, d(6, 30)).is_empty());
+        assert!(ledger
+            .raw_balances_as_of(till, d(6, 30))
+            .unwrap()
+            .is_empty());
         assert!(ledger
             .running_balance(till, kes(), d(6, 30))
             .unwrap()
             .is_empty());
         assert_eq!(
-            ledger.raw_balances_as_of(till, d(7, 15)).get(&kes()),
+            ledger
+                .raw_balances_as_of(till, d(7, 15))
+                .unwrap()
+                .get(&kes()),
             Some(&5_000)
         );
     }
@@ -446,8 +491,8 @@ mod tests {
         let till = forward.chart().get_by_code("1010").unwrap().id();
         for boundary in [d(6, 9), d(6, 10), d(6, 30), d(7, 10), d(12, 31)] {
             assert_eq!(
-                forward.raw_balances_as_of(till, boundary),
-                backward.raw_balances_as_of(till, boundary),
+                forward.raw_balances_as_of(till, boundary).unwrap(),
+                backward.raw_balances_as_of(till, boundary).unwrap(),
             );
         }
     }
@@ -488,7 +533,7 @@ mod tests {
         let mut ledger = ledger();
         post_fee(&mut ledger, d(6, 10), 300);
         post_fee(&mut ledger, d(6, 20), 900);
-        let snapshot = ledger.all_balances_as_of(d(6, 15));
+        let snapshot = ledger.all_balances_as_of(d(6, 15)).unwrap();
         assert_eq!(snapshot.len(), ledger.chart().len());
         let ids: Vec<AccountId> = snapshot.keys().copied().collect();
         let mut sorted = ids.clone();
@@ -509,7 +554,10 @@ mod tests {
         let mut ledger = ledger();
         post_fee(&mut ledger, d(6, 10), 300);
         post_fee(&mut ledger, d(6, 20), 900);
-        assert_eq!(ledger.all_balances_as_of(d(12, 31)), ledger.all_balances());
+        assert_eq!(
+            ledger.all_balances_as_of(d(12, 31)).unwrap(),
+            ledger.all_balances().unwrap()
+        );
     }
 
     #[test]
@@ -527,6 +575,28 @@ mod tests {
         assert_eq!(
             ledger.normal_balances_as_of(AccountId(999), d(6, 15)),
             Err(BalanceError::UnknownAccount(AccountId(999)))
+        );
+    }
+
+    #[test]
+    fn as_of_balance_overflow_is_typed() {
+        let mut ledger = ledger();
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        for amount in [i128::MAX, 1] {
+            let draft = ledger
+                .draft(d(6, 15), "as-of overflow boundary")
+                .debit(till, Money::new(amount, kes()))
+                .credit(revenue, Money::new(amount, kes()));
+            ledger.post(draft).unwrap();
+        }
+
+        assert_eq!(
+            ledger.raw_balances_as_of(till, d(6, 30)),
+            Err(BalanceError::Overflow {
+                account: till,
+                currency: kes(),
+            })
         );
     }
 }

@@ -45,7 +45,7 @@ fn a_valued_ledger_nets_to_zero_within_a_per_account_rounding_tolerance() {
             .credit(credit, Money::new(amount, currency));
         ledger.post(draft).unwrap();
     }
-    assert!(ledger.is_zero_sum());
+    assert!(ledger.is_zero_sum().unwrap());
 
     let mut table = RateTable::new();
     // A deliberately awkward rate that won't divide evenly.
@@ -57,7 +57,7 @@ fn a_valued_ledger_nets_to_zero_within_a_per_account_rounding_tolerance() {
     let mut grand_total = Money::zero(kes());
     let mut accounts_with_balance = 0i128;
     for id in ledger.chart().account_ids() {
-        let raw = ledger.raw_balances(id);
+        let raw = ledger.raw_balances(id).unwrap();
         if raw.values().all(|v| *v == 0) {
             continue;
         }
