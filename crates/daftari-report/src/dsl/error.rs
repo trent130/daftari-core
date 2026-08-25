@@ -5,6 +5,12 @@ use crate::dsl::token::Span;
 /// Errors produced while lexing DSL source text.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum LexError {
+    /// An integer literal did not fit in the DSL's signed 128-bit value.
+    #[error("integer literal is outside the i128 range at {span:?}")]
+    IntegerOutOfRange {
+        /// The span of the complete digit run.
+        span: Span,
+    },
     /// Text matching the `YYYY-MM-DD` shape named a calendar date that
     /// doesn't exist (bad month, bad day, or an otherwise malformed number in
     /// one of the three parts).

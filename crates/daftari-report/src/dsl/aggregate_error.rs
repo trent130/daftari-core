@@ -37,4 +37,12 @@ pub enum AggregateError {
     /// The query AST did not contain a function call in its aggregate slot.
     #[error("query aggregate must be a function call")]
     InvalidAggregateExpression,
+    /// A known aggregate was called with an unsupported argument shape.
+    #[error("invalid arguments for aggregate {name:?}; expected {expected}")]
+    InvalidAggregateArguments {
+        /// Aggregate function name.
+        name: String,
+        /// Human-readable supported signature.
+        expected: &'static str,
+    },
 }

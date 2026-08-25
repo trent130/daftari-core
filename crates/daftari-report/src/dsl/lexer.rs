@@ -119,11 +119,11 @@ impl<'a> Lexer<'a> {
         // Leading zeros are accepted and simply don't affect the parsed
         // value ("007" lexes the same as "7") - there is no octal-literal
         // ambiguity in this grammar, so there is nothing to warn about.
-        let value: i128 = text.parse().expect("digit-only text always parses as i128");
-        Ok(Token::new(
-            TokenKind::Int(value),
-            Span::new(start, self.pos),
-        ))
+        let span = Span::new(start, self.pos);
+        let value: i128 = text
+            .parse()
+            .map_err(|_| LexError::IntegerOutOfRange { span })?;
+        Ok(Token::new(TokenKind::Int(value), span))
     }
 
     /// Consumes a `-MM-DD` continuation after a 4-digit year already consumed
@@ -365,6 +365,17 @@ mod tests {
     #[test]
     fn leading_zeros_are_accepted_and_do_not_change_the_value() {
         assert_eq!(kinds("007"), vec![TokenKind::Int(7), TokenKind::Eof]);
+    }
+
+    #[test]
+    fn an_integer_outside_i128_is_a_lex_error() {
+        let source = "99999999999999999999999999999999999999999999999999";
+        assert_eq!(
+            tokenize(source),
+            Err(LexError::IntegerOutOfRange {
+                span: Span::new(0, source.len()),
+            })
+        );
     }
 
     #[test]

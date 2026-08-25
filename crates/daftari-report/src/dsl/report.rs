@@ -77,7 +77,10 @@ pub fn run_query<C: Clock>(
     };
 
     let aggregate_name = match &query.aggregate {
-        Expr::Call { name, .. } => name.as_str(),
+        Expr::Call { name, args } => {
+            validate_aggregate(name, args)?;
+            name.as_str()
+        }
         _ => return Err(AggregateError::InvalidAggregateExpression),
     };
 
@@ -105,6 +108,32 @@ pub fn run_query<C: Clock>(
     };
 
     Ok(Report { rows })
+}
+
+fn validate_aggregate(name: &str, args: &[Expr]) -> Result<(), AggregateError> {
+    let is_field =
+        |expected: &str| matches!(args, [Expr::Field(path)] if path.as_slice() == [expected]);
+    let valid = match name {
+        "sum" => is_field("balance"),
+        "net" => args.is_empty() || is_field("balance"),
+        "balance" => args.is_empty(),
+        "count" => args.is_empty() || is_field("entry") || is_field("account"),
+        other => return Err(AggregateError::UnknownAggregate(other.to_string())),
+    };
+    if valid {
+        return Ok(());
+    }
+    let expected = match name {
+        "sum" => "sum(balance)",
+        "net" => "net() or net(balance)",
+        "balance" => "balance()",
+        "count" => "count(), count(account), or count(entry)",
+        _ => return Err(AggregateError::UnknownAggregate(name.to_string())),
+    };
+    Err(AggregateError::InvalidAggregateArguments {
+        name: name.to_string(),
+        expected,
+    })
 }
 
 fn apply_aggregate<C: Clock>(
@@ -217,5 +246,31 @@ mod tests {
             run_query(&query, &ctx),
             Err(AggregateError::InvalidAggregateExpression)
         );
+    }
+
+    #[test]
+    fn aggregate_arguments_are_validated_instead_of_ignored() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap(), kes());
+        for aggregate in [
+            Expr::Call {
+                name: "sum".into(),
+                args: vec![Expr::Field(vec!["not_balance".into()])],
+            },
+            Expr::Call {
+                name: "balance".into(),
+                args: vec![Expr::Literal(Literal::Int(1))],
+            },
+        ] {
+            let query = Query {
+                aggregate,
+                predicate: None,
+                group_by: None,
+            };
+            assert!(matches!(
+                run_query(&query, &ctx),
+                Err(AggregateError::InvalidAggregateArguments { .. })
+            ));
+        }
     }
 }

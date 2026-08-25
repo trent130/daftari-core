@@ -31,8 +31,8 @@ pub struct ValuationSnapshot {
 impl ValuationSnapshot {
     /// Builds a snapshot by valuing `balances` into `reporting_currency` with
     /// `rate_table`, recording each converted leg alongside the total.
-    /// `as_of` is carried through unchanged for the caller's own record-keeping
-    /// - this function does not use it to select a rate table itself; pair it
+    /// `as_of` is carried through unchanged for the caller's own record-keeping;
+    /// this function does not use it to select a rate table itself. Pair it
     /// with `DatedRateTable::table_for` first if that's needed.
     pub fn build(
         balances: &BTreeMap<Currency, i128>,

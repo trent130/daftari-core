@@ -39,6 +39,7 @@ byte offsets, half-open like a slice index - pointing at exactly the source
 text responsible:
 
 - `MalformedDate` - text shaped like a date named a day that doesn't exist.
+- `IntegerOutOfRange` - a digit run does not fit in signed 128-bit integer semantics.
 - `UnterminatedString` - a `"` was never closed before the input ended.
 - `UnexpectedChar` - a character starts no recognised token at all (a lone
   `=` or `!` not followed by `=`, for instance, or any symbol outside the
@@ -179,6 +180,12 @@ under `net`. Use `net` (or `balance`, which shares `net`'s semantics) when
 contra accounts might be in the aggregated set and the correctly-signed
 total matters; use `sum` for raw magnitudes regardless of type. `count`
 simply counts accounts and never touches a balance or a currency.
+
+Supported signatures are `sum(balance)`, `net()` (or `net(balance)`),
+`balance()`, and `count()` (with `count(account)` and the historical
+`count(entry)` spelling accepted as row-count markers). Arguments are validated;
+extra expressions or other fields return `AggregateError::InvalidAggregateArguments`
+instead of being silently ignored.
 
 **Mixed currencies are rejected, never silently combined.** `sum` and `net`
 error with `AggregateError::MixedCurrency` if the accounts being aggregated

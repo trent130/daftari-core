@@ -5,8 +5,8 @@ use daftari_core::{Currency, Money};
 /// Error produced by [`normalize_exponent`].
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ExponentError {
-    /// The amount's currency code does not match the target currency at all
-    /// - this is a genuine currency mismatch, not a minor-unit scaling
+    /// The amount's currency code does not match the target currency at all;
+    /// this is a genuine currency mismatch, not a minor-unit scaling
     /// question, and is never silently coerced.
     #[error("currency mismatch: statement amount is in {found}, expected {expected}")]
     CurrencyMismatch {
@@ -25,6 +25,16 @@ pub enum ExponentError {
         /// The source exponent.
         source_exponent: u8,
         /// The target exponent that would lose precision.
+        target_exponent: u8,
+    },
+    /// Scaling to a larger exponent exceeded the minor-unit range.
+    #[error("amount {amount} overflows when scaling from exponent {source_exponent} to {target_exponent}")]
+    Overflow {
+        /// The original amount's minor units.
+        amount: i128,
+        /// The source exponent.
+        source_exponent: u8,
+        /// The target exponent.
         target_exponent: u8,
     },
 }
@@ -62,7 +72,15 @@ pub fn normalize_exponent(
     }
     if target_exp > source_exp {
         let scale = 10i128.pow(u32::from(target_exp - source_exp));
-        return Ok(Money::new(amount.minor_units() * scale, target_currency));
+        let scaled = amount
+            .minor_units()
+            .checked_mul(scale)
+            .ok_or(ExponentError::Overflow {
+                amount: amount.minor_units(),
+                source_exponent: source_exp,
+                target_exponent: target_exp,
+            })?;
+        return Ok(Money::new(scaled, target_currency));
     }
     let scale = 10i128.pow(u32::from(source_exp - target_exp));
     if amount.minor_units() % scale != 0 {
@@ -103,6 +121,20 @@ mod tests {
         // exponent 3 (12340 minor units).
         let result = normalize_exponent(Money::new(1_234, kes2()), kes3()).unwrap();
         assert_eq!(result, Money::new(12_340, kes3()));
+    }
+
+    #[test]
+    fn scaling_to_more_decimal_places_reports_overflow() {
+        let source = Currency::new("KES", 0).unwrap();
+        let target = Currency::new("KES", 6).unwrap();
+        assert_eq!(
+            normalize_exponent(Money::new(i128::MAX, source), target),
+            Err(ExponentError::Overflow {
+                amount: i128::MAX,
+                source_exponent: 0,
+                target_exponent: 6,
+            })
+        );
     }
 
     #[test]
