@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use thiserror::Error;
 
-use daftari_core::{Currency, Date, Money, RateTable, Rounding};
+use daftari_core::{Currency, Date, Money, MoneyError, RateTable, Rounding};
 use daftari_store::{BalanceError, Clock};
 
 use crate::trial_balance::{TrialBalance, TrialBalanceRow};
@@ -17,6 +17,9 @@ pub enum TrialBalanceError {
     /// Valuing an account's balance into the reporting currency failed.
     #[error(transparent)]
     Valuation(#[from] ValuationError),
+    /// Building or summing debit/credit columns overflowed.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
 }
 
 /// Builds a [`TrialBalance`] as of `as_of`, valuing every account's raw
@@ -88,12 +91,12 @@ pub fn build_trial_balance<C: Clock>(
         } else {
             (
                 Money::zero(reporting_currency),
-                Money::new(-valued.minor_units(), reporting_currency),
+                Money::zero(reporting_currency).sub(&valued)?,
             )
         };
 
-        total_debit = total_debit.add(&debit).expect("same-currency addition");
-        total_credit = total_credit.add(&credit).expect("same-currency addition");
+        total_debit = total_debit.add(&debit)?;
+        total_credit = total_credit.add(&credit)?;
 
         rows.push(TrialBalanceRow {
             account: id,

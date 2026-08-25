@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use daftari_core::{AccountId, AccountType, Date, Money, RateTable, Rounding};
-use daftari_store::{Clock, Ledger};
+use daftari_core::{AccountId, AccountType, Date, Money, MoneyError, RateTable, Rounding};
+use daftari_store::{BalanceError, Clock, Ledger};
 
 use crate::valuation::{valuation, ValuationError};
 
@@ -52,9 +52,15 @@ pub struct BalanceSheet {
 /// Error produced by [`build_balance_sheet`].
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum BalanceSheetError {
+    /// Deriving a subtree balance failed.
+    #[error(transparent)]
+    Balance(#[from] BalanceError),
     /// Valuing a subtree rollup into the reporting currency failed.
     #[error(transparent)]
     Valuation(#[from] ValuationError),
+    /// Summing section lines exceeded the representable minor-unit range.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
 }
 
 /// Builds a [`BalanceSheet`] as of `as_of`: for each of assets, liabilities,
@@ -122,11 +128,9 @@ fn build_section<C: Clock>(
         if account.account_type() != account_type || account.parent().is_some() {
             continue;
         }
-        let rollup = ledger
-            .subtree_balances_as_of(id, as_of)
-            .expect("id came from the chart itself");
+        let rollup = ledger.subtree_balances_as_of(id, as_of)?;
         let valued = valuation(&rollup, reporting_currency, rate_table, mode)?;
-        total = total.add(&valued).expect("same-currency addition");
+        total = total.add(&valued)?;
         lines.push(BalanceSheetLine {
             account: Some(id),
             code: account.code().to_string(),
@@ -178,11 +182,7 @@ pub fn build_balance_sheet_with_net_income<C: Clock>(
         name: "Net income (unposted)".to_string(),
         amount: income.net_income,
     });
-    sheet.equity.total = sheet
-        .equity
-        .total
-        .add(&income.net_income)
-        .expect("same-currency addition");
+    sheet.equity.total = sheet.equity.total.add(&income.net_income)?;
     Ok(sheet)
 }
 
@@ -195,6 +195,9 @@ pub enum BalanceSheetWithNetIncomeError {
     /// Building the income statement for the synthetic line failed.
     #[error(transparent)]
     IncomeStatement(#[from] crate::income_statement::IncomeStatementError),
+    /// Adding synthetic net income to equity overflowed.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
 }
 
 #[cfg(test)]

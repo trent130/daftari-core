@@ -99,18 +99,15 @@ pub fn eval<C: Clock>(
             rhs,
         } => match rhs.as_ref() {
             Expr::Range(bounds) => eval_in(lhs, bounds, ctx, row),
-            other => {
-                unimplemented!("'in' always parses with a Range on the right; found {other:?}")
-            }
+            _ => Err(EvalError::InvalidInOperand),
         },
         Expr::Unary {
             op: UnaryOp::Not,
             expr: inner,
         } => Ok(Value::Bool(!as_bool(eval(inner, ctx, row)?)?)),
         Expr::Group(inner) => eval(inner, ctx, row),
-        // Other expression kinds (calls, range membership) arrive in later
-        // subphases of this evaluator.
-        _ => unimplemented!("evaluation for this expression kind lands in a later subphase"),
+        Expr::Call { name, .. } => Err(EvalError::FunctionInPredicate(name.clone())),
+        Expr::Range(_) => Err(EvalError::StandaloneRange),
     }
 }
 
@@ -158,9 +155,7 @@ fn compare_values(op: BinaryOp, lhs: Value, rhs: Value) -> Result<Value, EvalErr
         BinaryOp::Gt => ordering == Ordering::Greater,
         BinaryOp::LtEq => ordering != Ordering::Greater,
         BinaryOp::GtEq => ordering != Ordering::Less,
-        BinaryOp::And | BinaryOp::Or | BinaryOp::In => {
-            unreachable!("caller only routes comparison ops here")
-        }
+        BinaryOp::And | BinaryOp::Or | BinaryOp::In => return Err(mismatch(op, &lhs, &rhs)),
     };
     Ok(Value::Bool(result))
 }

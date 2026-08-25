@@ -29,9 +29,7 @@ pub fn sum_balances<C: Clock>(
                 second: balance.currency(),
             });
         }
-        total = total
-            .add(&balance)
-            .expect("same-currency addition within Money's representable range");
+        total = total.add(&balance)?;
     }
     Ok(total)
 }
@@ -75,9 +73,7 @@ pub fn net_balances<C: Clock>(
                 second: balance.currency(),
             });
         }
-        total = total
-            .add(&balance)
-            .expect("same-currency addition within Money's representable range");
+        total = total.add(&balance)?;
     }
     Ok(total)
 }
@@ -225,5 +221,31 @@ mod tests {
         let ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
         let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
         assert_eq!(net_balances(&ctx, &[]).unwrap(), CoreMoney::zero(kes()));
+    }
+
+    #[test]
+    fn aggregate_overflow_is_typed() {
+        let mut ledger = Ledger::new(chart(), FixedClock(Timestamp(0)), IdGenerator::new(1));
+        let till = ledger.chart().get_by_code("1010").unwrap().id();
+        let equipment = ledger.chart().get_by_code("1500").unwrap().id();
+        let revenue = ledger.chart().get_by_code("4000").unwrap().id();
+        let payable = ledger.chart().get_by_code("2000").unwrap().id();
+
+        let maximum = ledger
+            .draft(Date::new(2024, 6, 15).unwrap(), "maximum")
+            .debit(till, CoreMoney::new(i128::MAX, kes()))
+            .credit(revenue, CoreMoney::new(i128::MAX, kes()));
+        ledger.post(maximum).unwrap();
+        let one_more = ledger
+            .draft(Date::new(2024, 6, 16).unwrap(), "one more")
+            .debit(equipment, CoreMoney::new(1, kes()))
+            .credit(payable, CoreMoney::new(1, kes()));
+        ledger.post(one_more).unwrap();
+
+        let ctx = ReportContext::new(&ledger, Date::new(2024, 6, 30).unwrap(), kes());
+        assert_eq!(
+            sum_balances(&ctx, &[till, equipment]),
+            Err(AggregateError::Money(daftari_core::MoneyError::Overflow))
+        );
     }
 }

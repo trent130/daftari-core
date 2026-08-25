@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use daftari_core::Currency;
+use daftari_core::{Currency, MoneyError};
 
 use crate::dsl::context::ContextError;
 use crate::dsl::eval_error::EvalError;
@@ -26,8 +26,15 @@ pub enum AggregateError {
     /// `eval`) failed.
     #[error(transparent)]
     Context(#[from] ContextError),
+    /// Adding same-currency aggregate values exceeded the representable
+    /// minor-unit range.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
     /// The query's aggregate call named a function this evaluator doesn't
     /// know - only `sum`, `net`, `count`, and `balance` are recognised.
     #[error("unknown aggregate function {0:?}")]
     UnknownAggregate(String),
+    /// The query AST did not contain a function call in its aggregate slot.
+    #[error("query aggregate must be a function call")]
+    InvalidAggregateExpression,
 }

@@ -78,7 +78,7 @@ pub fn run_query<C: Clock>(
 
     let aggregate_name = match &query.aggregate {
         Expr::Call { name, .. } => name.as_str(),
-        _ => unreachable!("the parser guarantees a query's aggregate is always a call"),
+        _ => return Err(AggregateError::InvalidAggregateExpression),
     };
 
     let rows = match &query.group_by {
@@ -202,5 +202,20 @@ mod tests {
         };
         let err = run_query(&query, &ctx).unwrap_err();
         assert!(matches!(err, AggregateError::UnknownAggregate(_)));
+    }
+
+    #[test]
+    fn a_non_call_aggregate_ast_errors() {
+        let l = ledger();
+        let ctx = ReportContext::new(&l, Date::new(2024, 6, 30).unwrap(), kes());
+        let query = Query {
+            aggregate: Expr::Literal(Literal::Int(1)),
+            predicate: None,
+            group_by: None,
+        };
+        assert_eq!(
+            run_query(&query, &ctx),
+            Err(AggregateError::InvalidAggregateExpression)
+        );
     }
 }

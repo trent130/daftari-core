@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use daftari_core::{AccountId, AccountType, Date, Money, RateTable, Rounding};
+use daftari_core::{AccountId, AccountType, Date, Money, MoneyError, RateTable, Rounding};
 use daftari_store::{BalanceError, Clock, Ledger};
 
 use crate::valuation::{valuation, ValuationError};
@@ -53,6 +53,9 @@ pub enum IncomeStatementError {
     /// ensure).
     #[error(transparent)]
     Balance(#[from] BalanceError),
+    /// Summing report lines exceeded the representable minor-unit range.
+    #[error(transparent)]
+    Money(#[from] MoneyError),
 }
 
 /// Builds an [`IncomeStatement`] over the **inclusive** range `from..=to` -
@@ -92,19 +95,17 @@ pub fn build_income_statement<C: Clock>(
             amount: valued,
         };
         if kind == AccountType::Revenue {
-            total_revenue = total_revenue.add(&valued).expect("same-currency addition");
+            total_revenue = total_revenue.add(&valued)?;
             revenue.push(line);
         } else {
-            total_expense = total_expense.add(&valued).expect("same-currency addition");
+            total_expense = total_expense.add(&valued)?;
             expense.push(line);
         }
     }
     revenue.sort_by(|a, b| a.code.cmp(&b.code));
     expense.sort_by(|a, b| a.code.cmp(&b.code));
 
-    let net_income = total_revenue
-        .sub(&total_expense)
-        .expect("same-currency subtraction");
+    let net_income = total_revenue.sub(&total_expense)?;
 
     Ok(IncomeStatement {
         from,

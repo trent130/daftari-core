@@ -25,6 +25,16 @@ pub enum EvalError {
     /// `not`, `and`, or `or` was applied to a non-boolean value.
     #[error("expected a boolean, found {0}")]
     NotBoolean(String),
+    /// A function call appeared in a row predicate. Aggregate calls are
+    /// only valid in the query's aggregate position.
+    #[error("function {0:?} is not valid in a row predicate")]
+    FunctionInPredicate(String),
+    /// The right-hand side of `in` was not a bracketed range/list.
+    #[error("the right-hand side of 'in' must be a bracketed list")]
+    InvalidInOperand,
+    /// A range/list appeared outside the right-hand side of `in`.
+    #[error("a bracketed list is only valid on the right-hand side of 'in'")]
+    StandaloneRange,
     /// A field path referenced an account id that does not exist. Reachable
     /// today only if `eval` is called directly with an id outside the
     /// chart; `filter_accounts` always supplies ids drawn from the chart
