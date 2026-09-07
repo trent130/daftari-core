@@ -73,3 +73,40 @@ pub trait LedgerRepository {
     /// Writes a consistent online backup without overwriting an existing file.
     fn backup(&self, destination: &Path) -> Result<(), RepositoryError>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RepositoryError;
+
+    #[test]
+    fn repository_errors_keep_their_public_messages_stable() {
+        assert_eq!(
+            RepositoryError::NotInitialized.to_string(),
+            "ledger state is not initialized"
+        );
+        assert_eq!(
+            RepositoryError::AlreadyInitialized.to_string(),
+            "ledger state is already initialized"
+        );
+        assert_eq!(
+            RepositoryError::Conflict {
+                expected: 3,
+                actual: 4,
+            }
+            .to_string(),
+            "concurrent state update: expected revision 3, found 4"
+        );
+        assert_eq!(
+            RepositoryError::RevisionOverflow.to_string(),
+            "repository revision overflow"
+        );
+        assert_eq!(
+            RepositoryError::BackupDestinationExists("backup.sqlite3".to_owned()).to_string(),
+            "backup destination already exists: backup.sqlite3"
+        );
+        assert_eq!(
+            RepositoryError::Backend("disk I/O".to_owned()).to_string(),
+            "persistence backend error: disk I/O"
+        );
+    }
+}
